@@ -8,6 +8,7 @@
   imports =
     [ # Include the results of the hardware scan.
       ./hardware-configuration.nix
+      ../../modules/tailscale.nix
     ];
 
   # Use the systemd-boot EFI boot loader.
@@ -92,10 +93,6 @@
   # };
 
   # List services that you want to enable:
-  services.tailscale = {
-    enable = true;
-    openFirewall = true;
-  };
 
   # Enable the OpenSSH daemon.
   # services.openssh.enable = true;
@@ -103,7 +100,6 @@
   # Open ports in the firewall.
   # networking.firewall.allowedTCPPorts = [ ... ];
   # networking.firewall.allowedUDPPorts = [ ... ];
-  networking.firewall.trustedInterfaces = [ config.services.tailscale.interfaceName ];
   # Or disable the firewall altogether.
   # networking.firewall.enable = false;
 
