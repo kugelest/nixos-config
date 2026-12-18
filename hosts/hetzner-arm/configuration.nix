@@ -31,8 +31,6 @@
   #   };
   # };
 
-  networking.firewall.allowedTCPPorts = [ 22 ];
-
   # Kernel modules and AArch64 (CAX) console specifics.
   boot.initrd.availableKernelModules = [
     "ahci"
@@ -73,28 +71,13 @@
     git
   ];
 
-  users.users = {
-    root.hashedPassword = "!"; # Disable root login
-
-    stefan.openssh.authorizedKeys.keys = [
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfuKNqZXhUzOLSNLAAfGrVoGHgLOJlUea0YoOFD9YCF"
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKx0AogOnY+zHwwyw/FZyspP7ZggR7XOyJas80ZisTjj"
-      "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCnQJVePop3CAeL3qbbl2a5IoHUj5RXWTRseBbuCZ7U4LOiYCi5rIDW2TlnMeIkVmtMTXLxwHpv09GLIq3sxfJfY5Ex/A5qXqXeGNAwSpX1rMDxkty34AaYdULk38E5Imk7vggGOnDkTn2YkPeW5Njrs0JM1QJbSHkv8XXkuklkpmeXBPJUtOg++rhOXJrkAA8g4BlgEItoyH5sqN9/G+i2B8V4az/UQo2prnsKv/ceCQAN1GMseoCYrhOgOTFvwTR+rgFMHSDzbNrKXbIjX+hh2NYAonqjxTExHWZSkUtQh8tFs2Jof427zFaZuSbTsO51Buf3kn31At3qWpToFCWcffxYOrygUsh4BTm5y0wGnlIaYSCj2ltOerCm/gUF4wIiq/tWQsccuc+oSICPmVYwxwtagmWSnZOw8Svyl9ofSgMw56tqUTPnduNNjsCp8B/heK/QenqycajYtgJL6hE9gF5RZAL8o11r+JaUob5hFVPoGH30INerfsaa2O2JMYc="
-    ];
-  };
+  users.users.root.hashedPassword = "!"; # Disable root login
 
   security.sudo.wheelNeedsPassword = false;
 
   services.qemuGuest.enable = true;
 
-  services.openssh = {
-    enable = true;
-    settings = {
-      PermitRootLogin = "no";
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
-    };
-  };
+  services.tailscale.extraSetFlags = [ "--ssh" ];
 
   system.stateVersion = "26.05";
 }
