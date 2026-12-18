@@ -7,19 +7,13 @@
 }: let
   dotfiles = "${inputs.self}/dotfiles";
 in {
-  home.username = "stefan";
-  home.homeDirectory = "/home/stefan";
+  imports = [
+    ../../modules/home/common.nix
+  ];
 
   home.packages = with pkgs; [
     dmidecode
-    unzip
-    ripgrep
-    fd
-    neovim
     fastfetch
-    tldr
-    htop
-    fzf
     nixd
     alejandra
     lua-language-server
@@ -42,10 +36,6 @@ in {
       };
       recursive = true;
     };
-    ".config/nvim" = {
-      source = "${dotfiles}/neovim";
-      recursive = true;
-    };
     ".config/kitty" = {
       source = "${dotfiles}/kitty";
       recursive = true;
@@ -56,7 +46,6 @@ in {
   };
 
   home.sessionVariables = {
-    EDITOR = "nvim";
     BROWSER = "firefox";
   };
 
@@ -73,24 +62,6 @@ in {
   };
 
   dconf.settings."org/gnome/desktop/interface".color-scheme = "prefer-dark";
-
-  programs.git = {
-    enable = true;
-    settings = {
-      user.name = "Stefan Kugele";
-      user.email = "stefan.kugele@gmail.com";
-      init.defaultBranch = "main";
-    };
-  };
-
-  programs.bash = {
-    enable = true;
-  };
-
-  programs.zoxide = {
-    enable = true;
-    enableBashIntegration= true;
-  };
 
   services.kdeconnect.enable = true;
 

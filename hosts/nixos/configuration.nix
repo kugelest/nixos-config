@@ -8,12 +8,9 @@
   imports =
     [ # Include the results of the hardware scan.
       ./hardware-configuration.nix
-      ../../modules/tailscale.nix
+      ../../modules/nixos/common.nix
+      ../../modules/nixos/tailscale.nix
     ];
-
-  # Use the systemd-boot EFI boot loader.
-  boot.loader.systemd-boot.enable = true;
-  boot.loader.efi.canTouchEfiVariables = true;
 
   # Use latest kernel.
   boot.kernelPackages = pkgs.linuxPackages_latest;
@@ -28,12 +25,6 @@
 
   # Enable networking
   networking.networkmanager.enable = true;
-
-  # Set your time zone.
-  time.timeZone = "Europe/Berlin";
-
-  # Select internationalisation properties.
-  i18n.defaultLocale = "en_US.UTF-8";
 
   i18n.extraLocaleSettings = {
     LC_ADDRESS = "de_DE.UTF-8";
@@ -53,24 +44,10 @@
     variant = "";
   };
 
-  # Configure console keymap
-  console.keyMap = "de";
-
-  # Define a user account. Don't forget to set a password with ‘passwd’.
-  users.users."stefan" = {
-    isNormalUser = true;
-    description = "stefan";
-    extraGroups = [ "networkmanager" "wheel" ];
-    packages = with pkgs; [
-    ];
-  };
+  users.users.stefan.extraGroups = [ "networkmanager" ];
   programs.hyprland.enable = true;
   programs.kdeconnect.enable = true;
   services.displayManager.ly.enable = true;
-  nix.settings.experimental-features = [
-  	"nix-command" 
-  	"flakes"
-  ];
   services.fwupd.enable = true;
 
   # Allow unfree packages
