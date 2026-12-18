@@ -10,6 +10,12 @@ HISTSIZE=10000
 HISTFILESIZE=20000
 shopt -s histappend
 
+# Prefix history search with Up/Down arrows
+bind '"\e[A": history-search-backward'
+bind '"\e[B": history-search-forward'
+bind '"\eOA": history-search-backward'
+bind '"\eOB": history-search-forward'
+
 # Update LINES and COLUMNS after each command
 shopt -s checkwinsize
 
