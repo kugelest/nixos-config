@@ -8,6 +8,7 @@
     (modulesPath + "/profiles/qemu-guest.nix")
     ../../modules/nixos/common.nix
     ../../modules/nixos/tailscale.nix
+    ../../modules/nixos/kavita.nix
   ];
 
   nixpkgs.hostPlatform = lib.mkDefault "aarch64-linux";
