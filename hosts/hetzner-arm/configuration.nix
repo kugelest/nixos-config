@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   modulesPath,
   pkgs,
@@ -34,7 +35,10 @@
   #   };
   # };
 
-  networking.firewall.allowedTCPPorts = [ 22 ];
+  networking.firewall = {
+    allowedTCPPorts = [ 22 ];
+    trustedInterfaces = [ config.services.tailscale.interfaceName ];
+  };
 
   # Hetzner Cloud ARM (CAX) instances boot via UEFI (unlike legacy BIOS on x86_64).
   boot.loader.systemd-boot.enable = true;
@@ -110,6 +114,11 @@
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;
     };
+  };
+
+  services.tailscale = {
+    enable = true;
+    openFirewall = true;
   };
 
   system.stateVersion = "26.05";
