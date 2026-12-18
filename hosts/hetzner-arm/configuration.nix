@@ -13,7 +13,7 @@
 
   nixpkgs.hostPlatform = lib.mkDefault "aarch64-linux";
 
-  networking.hostName = "hetzner-arm";
+  networking.hostName = "server";
   networking.useDHCP = lib.mkDefault true;
 
   # Optional: static IPv6 on Hetzner Cloud ARM (interface is typically enp1s0).

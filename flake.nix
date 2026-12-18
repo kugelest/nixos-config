@@ -37,7 +37,7 @@
           hostDir = ./hosts/nixos;
         };
 
-        hetzner-arm = mkHost {
+        server = mkHost {
           system = "aarch64-linux";
           hostDir = ./hosts/hetzner-arm;
         };
