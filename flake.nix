@@ -39,7 +39,7 @@
 
         server = mkHost {
           system = "aarch64-linux";
-          hostDir = ./hosts/hetzner-arm;
+          hostDir = ./hosts/server;
         };
       };
     };
