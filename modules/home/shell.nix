@@ -1,4 +1,8 @@
-{ pkgs, ... }:
+{
+  inputs,
+  pkgs,
+  ...
+}:
 {
   home.packages = with pkgs; [
     ripgrep
@@ -11,10 +15,11 @@
 
   programs.bash = {
     enable = true;
+    initExtra = builtins.readFile "${inputs.self}/dotfiles/bash/bashrc";
   };
 
   programs.zoxide = {
     enable = true;
-    enableBashIntegration = true;
+    enableBashIntegration = false;
   };
 }
