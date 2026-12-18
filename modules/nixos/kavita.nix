@@ -1,24 +1,45 @@
 {
   config,
+  lib,
+  options,
   pkgs,
   ...
 }: let
   cfg = config.services.kavita;
   tokenKeyFile = "${cfg.dataDir}/tokenkey";
   booksDir = "${cfg.dataDir}/books";
+  hasCredentialsOption = options.services.kavita ? credentials;
 in {
   # Expose privately to the tailnet after rebuilding with:
   #   sudo tailscale serve --bg http://127.0.0.1:5000
   # (requires MagicDNS + HTTPS certificates enabled in the Tailscale admin console;
   # `tailscale serve --bg` persists across reboots.)
-  services.kavita = {
-    enable = true;
-    inherit tokenKeyFile;
-    settings = {
-      Port = 5000;
-      IpAddresses = "127.0.0.1";
-    };
-  };
+  services.kavita =
+    {
+      enable = true;
+      # Work around NixOS/nixpkgs#603842 (broken source-built dotnet-stage0-sdk on aarch64-linux)
+      # by using Microsoft's prebuilt binary .NET 10 SDK and ASP.NET Core runtime.
+      package = pkgs.kavita.override {
+        dotnetCorePackages = pkgs.dotnetCorePackages // {
+          sdk_10_0 = pkgs.dotnetCorePackages.sdk_10_0-bin;
+          aspnetcore_10_0 = pkgs.dotnetCorePackages.aspnetcore_10_0-bin;
+        };
+      };
+      settings =
+        {
+          Port = 5000;
+          IpAddresses = "127.0.0.1";
+        }
+        // lib.optionalAttrs hasCredentialsOption {
+          TokenKey = "@token_key@";
+        };
+    }
+    // (
+      if hasCredentialsOption then
+        { credentials.token_key = tokenKeyFile; }
+      else
+        { inherit tokenKeyFile; }
+    );
 
   # Generate Kavita's 512-bit TokenKey once on first start without placing it in the Nix store.
   systemd.services.kavita-token-init = {
