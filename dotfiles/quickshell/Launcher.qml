@@ -637,7 +637,7 @@ PanelWindow {
         spacing: 8
 
         Rectangle {
-          Layout.preferredHeight: 34
+          Layout.preferredHeight: 44
           Layout.preferredWidth: tabRow.implicitWidth + 8
           radius: Theme.radius
           color: Theme.surface
@@ -652,7 +652,7 @@ PanelWindow {
             Repeater {
               model: [
                 { label: "Apps", shortcut: "Super+Space", tabIndex: 0 },
-                { label: "Themes", shortcut: "", tabIndex: 1 },
+                { label: "Themes", shortcut: "Super+T", tabIndex: 1 },
                 { label: "Power", shortcut: "Super+P", tabIndex: 2 }
               ]
 
@@ -660,10 +660,9 @@ PanelWindow {
                 id: tabPill
                 required property var modelData
                 readonly property bool isCurrent: root.activeTab === modelData.tabIndex
-                readonly property bool hasShortcut: modelData.shortcut.length > 0
 
-                width: tabContent.implicitWidth + 16
-                height: 26
+                width: Math.max(76, tabContent.implicitWidth + 20)
+                height: 36
                 radius: Math.max(0, Theme.radius - 2)
                 color: {
                   if (isCurrent) return modelData.tabIndex === 2 ? Theme.danger : Theme.accent;
@@ -677,40 +676,25 @@ PanelWindow {
                   }
                 }
 
-                Row {
+                Column {
                   id: tabContent
                   anchors.centerIn: parent
-                  spacing: 6
+                  spacing: 1
 
                   Text {
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.horizontalCenter: parent.horizontalCenter
                     text: tabPill.modelData.label
                     color: tabPill.isCurrent ? Theme.accentText : Theme.textMuted
                     font.pixelSize: Theme.fontSizeSmall
                     font.weight: tabPill.isCurrent ? Font.DemiBold : Font.Medium
                   }
 
-                  Rectangle {
-                    visible: tabPill.hasShortcut
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: shortcutLabel.implicitWidth + 8
-                    height: 17
-                    radius: Math.max(0, Math.min(4, Theme.radius - 2))
-                    color: tabPill.isCurrent
-                      ? Qt.rgba(Theme.accentText.r, Theme.accentText.g, Theme.accentText.b, 0.16)
-                      : Theme.bg
-                    border.width: tabPill.isCurrent ? 0 : 1
-                    border.color: Theme.border
-
-                    Text {
-                      id: shortcutLabel
-                      anchors.centerIn: parent
-                      text: tabPill.modelData.shortcut
-                      color: tabPill.isCurrent ? Theme.accentText : Theme.textDim
-                      opacity: tabPill.isCurrent ? 0.9 : 1.0
-                      font.pixelSize: Theme.fontSizeSmall - 2
-                      font.weight: Font.Medium
-                    }
+                  Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: tabPill.modelData.shortcut
+                    color: tabPill.isCurrent ? Theme.accentText : Theme.textDim
+                    opacity: tabPill.isCurrent ? 0.75 : 1.0
+                    font.pixelSize: Theme.fontSizeSmall - 2
                   }
                 }
 
