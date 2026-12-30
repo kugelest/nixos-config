@@ -21,16 +21,36 @@ ShellRoot {
       launcher.show(0);
     }
 
+    function toggleThemes(): void {
+      launcher.toggleThemes();
+    }
+
+    function openThemes(): void {
+      launcher.show(1);
+    }
+
     function togglePower(): void {
       launcher.togglePower();
     }
 
     function openPower(): void {
-      launcher.show(1);
+      launcher.show(2);
     }
 
     function close(): void {
       launcher.hide();
+    }
+  }
+
+  IpcHandler {
+    target: "theme"
+
+    function set(id: string): void {
+      Theme.setTheme(id);
+    }
+
+    function next(): void {
+      Theme.nextTheme();
     }
   }
 

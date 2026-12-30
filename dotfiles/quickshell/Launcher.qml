@@ -9,7 +9,8 @@ PanelWindow {
   id: root
 
   property bool shown: false
-  property int activeTab: 0 // 0 = Apps, 1 = Power
+  property int activeTab: 0 // 0 = Apps, 1 = Themes, 2 = Power
+  property int themeIndex: 0
   property int powerIndex: 0
   property string query: ""
 
@@ -127,17 +128,30 @@ PanelWindow {
     }
   }
 
+  function currentThemeListIndex() {
+    for (let i = 0; i < Theme.themes.length; i++) {
+      if (Theme.themes[i].id === Theme.currentId) return i;
+    }
+    return 0;
+  }
+
   function focusActiveTab() {
     if (root.activeTab === 0) {
       Qt.callLater(() => searchInput.forceActiveFocus());
+    } else if (root.activeTab === 1) {
+      Qt.callLater(() => themeKeyTrap.forceActiveFocus());
     } else {
       Qt.callLater(() => powerKeyTrap.forceActiveFocus());
     }
   }
 
   function switchTab(tab) {
-    root.activeTab = tab === 1 ? 1 : 0;
+    root.activeTab = ((tab % 3) + 3) % 3;
     if (root.activeTab === 1) {
+      root.themeIndex = root.currentThemeListIndex();
+      themeList.currentIndex = root.themeIndex;
+      themeList.positionViewAtIndex(root.themeIndex, ListView.Contain);
+    } else if (root.activeTab === 2) {
       root.powerIndex = 0;
     }
     if (root.shown) {
@@ -145,8 +159,12 @@ PanelWindow {
     }
   }
 
+  function cycleTab(delta) {
+    root.switchTab(root.activeTab + delta);
+  }
+
   function show(tab) {
-    const targetTab = tab === 1 ? 1 : 0;
+    const targetTab = (tab === 1 || tab === 2) ? tab : 0;
     const focused = Hyprland.focusedMonitor;
     if (focused) {
       const screens = Quickshell.screens;
@@ -160,6 +178,8 @@ PanelWindow {
     root.query = "";
     searchInput.text = "";
     appList.currentIndex = 0;
+    root.themeIndex = root.currentThemeListIndex();
+    themeList.currentIndex = root.themeIndex;
     root.powerIndex = 0;
     root.activeTab = targetTab;
     root.shown = true;
@@ -171,7 +191,7 @@ PanelWindow {
   }
 
   function toggleTab(tab) {
-    const targetTab = tab === 1 ? 1 : 0;
+    const targetTab = (tab === 1 || tab === 2) ? tab : 0;
     if (root.shown && root.activeTab === targetTab) {
       root.hide();
     } else if (root.shown) {
@@ -185,8 +205,12 @@ PanelWindow {
     root.toggleTab(0);
   }
 
-  function togglePower() {
+  function toggleThemes() {
     root.toggleTab(1);
+  }
+
+  function togglePower() {
+    root.toggleTab(2);
   }
 
   function moveSelection(delta) {
@@ -197,6 +221,20 @@ PanelWindow {
     if (next >= count) next = 0;
     appList.currentIndex = next;
     appList.positionViewAtIndex(next, ListView.Contain);
+  }
+
+  function moveThemeSelection(delta) {
+    const count = Theme.themes.length;
+    if (count === 0) return;
+    root.themeIndex = (root.themeIndex + delta + count) % count;
+    themeList.currentIndex = root.themeIndex;
+    themeList.positionViewAtIndex(root.themeIndex, ListView.Contain);
+  }
+
+  function applySelectedTheme() {
+    if (root.themeIndex >= 0 && root.themeIndex < Theme.themes.length) {
+      Theme.setTheme(Theme.themes[root.themeIndex].id);
+    }
   }
 
   function movePowerSelection(delta) {
@@ -334,8 +372,8 @@ PanelWindow {
   Rectangle {
     id: card
     anchors.centerIn: parent
-    width: Math.min(520, parent.width - 40)
-    height: Math.min(470, parent.height - 80)
+    width: Math.min(540, parent.width - 40)
+    height: Math.min(490, parent.height - 80)
     radius: Theme.radiusLarge
     color: Theme.bgCard
     border.width: 1
@@ -374,7 +412,8 @@ PanelWindow {
             Repeater {
               model: [
                 { label: "Apps", tabIndex: 0 },
-                { label: "Power", tabIndex: 1 }
+                { label: "Themes", tabIndex: 1 },
+                { label: "Power", tabIndex: 2 }
               ]
 
               delegate: Rectangle {
@@ -382,11 +421,11 @@ PanelWindow {
                 required property var modelData
                 readonly property bool isCurrent: root.activeTab === modelData.tabIndex
 
-                width: tabLabel.implicitWidth + 24
+                width: tabLabel.implicitWidth + 22
                 height: 24
-                radius: Theme.radius - 2
+                radius: Math.max(0, Theme.radius - 2)
                 color: {
-                  if (isCurrent) return modelData.tabIndex === 1 ? Theme.danger : Theme.accent;
+                  if (isCurrent) return modelData.tabIndex === 2 ? Theme.danger : Theme.accent;
                   if (tabMouse.containsMouse) return Theme.surfaceHover;
                   return "transparent";
                 }
@@ -429,7 +468,7 @@ PanelWindow {
         }
       }
 
-      // Apps tab
+      // Tab 0: Apps
       ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -491,8 +530,8 @@ PanelWindow {
                 Keys.onEscapePressed: root.hide()
                 Keys.onDownPressed: root.moveSelection(1)
                 Keys.onUpPressed: root.moveSelection(-1)
-                Keys.onTabPressed: root.switchTab(1)
-                Keys.onBacktabPressed: root.switchTab(1)
+                Keys.onTabPressed: root.cycleTab(1)
+                Keys.onBacktabPressed: root.cycleTab(-1)
                 Keys.onReturnPressed: root.launchSelected()
                 Keys.onEnterPressed: root.launchSelected()
                 Keys.onPressed: event => {
@@ -554,7 +593,7 @@ PanelWindow {
               anchors.verticalCenter: parent.verticalCenter
               width: 3
               height: 22
-              radius: 2
+              radius: Math.min(2, Theme.radius)
               color: Theme.accent
             }
 
@@ -634,16 +673,185 @@ PanelWindow {
         }
       }
 
-      // Power tab
+      // Tab 1: Themes
       Item {
-        id: powerKeyTrap
+        id: themeKeyTrap
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: root.activeTab === 1
 
         Keys.onEscapePressed: root.hide()
-        Keys.onTabPressed: root.switchTab(0)
-        Keys.onBacktabPressed: root.switchTab(0)
+        Keys.onTabPressed: root.cycleTab(1)
+        Keys.onBacktabPressed: root.cycleTab(-1)
+        Keys.onDownPressed: root.moveThemeSelection(1)
+        Keys.onUpPressed: root.moveThemeSelection(-1)
+        Keys.onReturnPressed: root.applySelectedTheme()
+        Keys.onEnterPressed: root.applySelectedTheme()
+        Keys.onSpacePressed: root.applySelectedTheme()
+        Keys.onPressed: event => {
+          if (event.key === Qt.Key_J || ((event.modifiers & Qt.ControlModifier) !== 0 && event.key === Qt.Key_N)) {
+            root.moveThemeSelection(1);
+            event.accepted = true;
+          } else if (event.key === Qt.Key_K || ((event.modifiers & Qt.ControlModifier) !== 0 && event.key === Qt.Key_P)) {
+            root.moveThemeSelection(-1);
+            event.accepted = true;
+          }
+        }
+
+        ListView {
+          id: themeList
+          anchors.fill: parent
+          clip: true
+          spacing: 6
+          currentIndex: root.themeIndex
+          highlightFollowsCurrentItem: true
+          boundsBehavior: Flickable.StopAtBounds
+          model: Theme.themes
+
+          delegate: Rectangle {
+            id: themeRow
+            required property var modelData
+            required property int index
+
+            readonly property bool isActive: Theme.currentId === modelData.id
+            readonly property bool selected: root.themeIndex === index || themeMouse.containsMouse
+
+            width: themeList.width
+            height: 54
+            radius: Theme.radius
+            color: {
+              if (selected) return Theme.surfaceHover;
+              if (isActive) return Theme.surface;
+              return "transparent";
+            }
+            border.width: isActive || selected ? 1 : 0
+            border.color: isActive ? Theme.accent : Theme.border
+
+            Behavior on color {
+              ColorAnimation {
+                duration: 120
+              }
+            }
+
+            Rectangle {
+              visible: themeRow.selected || themeRow.isActive
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              width: 3
+              height: 26
+              radius: Math.min(2, Theme.radius)
+              color: themeRow.modelData.accent
+            }
+
+            RowLayout {
+              anchors.fill: parent
+              anchors.leftMargin: 14
+              anchors.rightMargin: 12
+              spacing: 12
+
+              // Mini palette preview card
+              Rectangle {
+                Layout.preferredWidth: 74
+                Layout.preferredHeight: 34
+                Layout.alignment: Qt.AlignVCenter
+                radius: Math.min(6, themeRow.modelData.radius)
+                color: themeRow.modelData.kittyBg
+                border.width: 1
+                border.color: themeRow.modelData.border
+
+                Row {
+                  anchors.centerIn: parent
+                  spacing: 4
+
+                  Repeater {
+                    model: [
+                      themeRow.modelData.surface,
+                      themeRow.modelData.accent,
+                      themeRow.modelData.success,
+                      themeRow.modelData.warning,
+                      themeRow.modelData.danger
+                    ]
+
+                    delegate: Rectangle {
+                      required property color modelData
+                      width: 10
+                      height: 18
+                      radius: Math.min(3, themeRow.modelData.radius)
+                      color: modelData
+                    }
+                  }
+                }
+              }
+
+              ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 2
+
+                Text {
+                  Layout.fillWidth: true
+                  text: themeRow.modelData.name
+                  color: Theme.text
+                  font.pixelSize: Theme.fontSize
+                  font.weight: (themeRow.isActive || themeRow.selected) ? Font.DemiBold : Font.Medium
+                  elide: Text.ElideRight
+                  maximumLineCount: 1
+                }
+
+                Text {
+                  Layout.fillWidth: true
+                  text: themeRow.modelData.tagline
+                  color: Theme.textMuted
+                  font.pixelSize: Theme.fontSizeSmall - 1
+                  elide: Text.ElideRight
+                  maximumLineCount: 1
+                }
+              }
+
+              Rectangle {
+                visible: themeRow.isActive
+                Layout.preferredWidth: activeLabel.implicitWidth + 14
+                Layout.preferredHeight: 22
+                Layout.alignment: Qt.AlignVCenter
+                radius: Math.max(0, Theme.radius - 2)
+                color: Theme.accent
+
+                Text {
+                  id: activeLabel
+                  anchors.centerIn: parent
+                  text: "Active"
+                  color: Theme.accentText
+                  font.pixelSize: Theme.fontSizeSmall - 1
+                  font.weight: Font.DemiBold
+                }
+              }
+            }
+
+            MouseArea {
+              id: themeMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onEntered: {
+                root.themeIndex = themeRow.index;
+                themeList.currentIndex = themeRow.index;
+              }
+              onClicked: Theme.setTheme(themeRow.modelData.id)
+            }
+          }
+        }
+      }
+
+      // Tab 2: Power
+      Item {
+        id: powerKeyTrap
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        visible: root.activeTab === 2
+
+        Keys.onEscapePressed: root.hide()
+        Keys.onTabPressed: root.cycleTab(1)
+        Keys.onBacktabPressed: root.cycleTab(-1)
         Keys.onDownPressed: root.movePowerSelection(1)
         Keys.onUpPressed: root.movePowerSelection(-1)
         Keys.onReturnPressed: root.runSelectedPower()
@@ -717,7 +925,7 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 3
                 height: 28
-                radius: 2
+                radius: Math.min(2, Theme.radius)
                 color: powerRow.modelData.accent
               }
 
@@ -770,7 +978,7 @@ PanelWindow {
                   Layout.preferredWidth: 24
                   Layout.preferredHeight: 22
                   Layout.alignment: Qt.AlignVCenter
-                  radius: 4
+                  radius: Math.min(4, Theme.radius)
                   color: Theme.bg
                   border.width: 1
                   border.color: powerRow.selected ? powerRow.modelData.accent : Theme.border
