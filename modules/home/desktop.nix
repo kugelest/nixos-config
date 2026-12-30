@@ -24,6 +24,8 @@ in
     opencode
     wl-clipboard
     wev
+    brightnessctl
+    playerctl
   ];
 
   home.file = {
