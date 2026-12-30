@@ -16,7 +16,7 @@ Guidance for AI coding agents working in this NixOS + Home Manager flake reposit
 ### 2. Prefer Native Config Files Integrated via `home.file`
 - Prefer writing plain, native upstream configuration files under `dotfiles/<app>/` and linking them with `home.file` instead of translating settings into Nix-DSL abstractions (`programs.<app>.settings`, etc.).
 - Follow existing patterns in the repository:
-  - Reference dotfiles via `${inputs.self}/dotfiles/...` (see `modules/home/neovim.nix` and `hosts/nixos/home.nix`).
+  - Reference dotfiles via `${inputs.self}/dotfiles/...` (see `modules/home/neovim.nix` and `modules/home/desktop.nix`).
   - Use `recursive = true;` when linking directories (e.g. `.config/nvim`, `.config/kitty`, `.config/quickshell`).
   - Use `lib.cleanSourceWith` when specific repo-only files (such as `.qmlls.ini`) should be excluded from the linked directory.
   - Only use Home Manager `programs.<app>` options when native file linking is impractical or when Home Manager's wrapper/policy integration is needed (e.g. `programs.firefox` policies/extensions, `programs.bash` wrapping `builtins.readFile "${inputs.self}/dotfiles/bash/bashrc"`, or minimal `programs.git` settings).
@@ -25,7 +25,7 @@ Guidance for AI coding agents working in this NixOS + Home Manager flake reposit
 - The `server` host (`hosts/server/`) is a headless `aarch64-linux` VM (Hetzner Cloud ARM) with **no GUI**, no display manager, and no Wayland/X11 stack.
 - **Never** add GUI applications, Wayland/X11 utilities, desktop services, fonts/themes, or graphical dotfiles to `hosts/server/`, `modules/home/common.nix`, or `modules/nixos/common.nix`.
 - Keep `modules/home/common.nix` and `modules/nixos/common.nix` strictly CLI/headless-safe and compatible with both `x86_64-linux` and `aarch64-linux`.
-- Put desktop/GUI configuration either in GUI host files (`hosts/nixos/`, `hosts/hp-laptop/`) or in dedicated desktop/GUI modules imported only by graphical hosts.
+- Put shared desktop/GUI configuration in `modules/home/desktop.nix` (and its sub-modules like `modules/home/firefox.nix`) or `modules/nixos/desktop.nix`, and put machine-specific overrides in `hosts/nixos/` or `hosts/hp-laptop/`.
 
 ## Repository Structure
 
@@ -45,8 +45,8 @@ hosts/
   hp-laptop/           # x86_64-linux laptop (GUI: Hyprland + Ly)
   server/              # Headless aarch64-linux Hetzner ARM VM (no GUI)
 modules/
-  home/                # Reusable Home Manager modules (common.nix, git.nix, neovim.nix, shell.nix)
-  nixos/               # Reusable NixOS modules (common.nix, tailscale.nix, kavita.nix)
+  home/                # Reusable Home Manager modules (common.nix, desktop.nix, firefox.nix, git.nix, neovim.nix, shell.nix)
+  nixos/               # Reusable NixOS modules (common.nix, desktop.nix, tailscale.nix, kavita.nix)
 ```
 
 ## Hosts Overview
