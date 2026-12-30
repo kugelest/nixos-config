@@ -6,7 +6,9 @@ PanelWindow {
   id: root
 
   property bool launcherOpen: false
+  property bool powerMenuOpen: false
   signal toggleLauncher()
+  signal togglePowerMenu()
 
   anchors {
     top: true
@@ -99,6 +101,42 @@ PanelWindow {
       Volume {}
 
       Battery {}
+
+      Rectangle {
+        id: powerButton
+        Layout.preferredWidth: powerLabel.implicitWidth + 16
+        Layout.preferredHeight: Theme.barHeight - 10
+        Layout.alignment: Qt.AlignVCenter
+        radius: Theme.radius
+        color: {
+          if (root.powerMenuOpen) return Theme.danger;
+          if (powerMouse.containsMouse) return Theme.surfaceHover;
+          return Theme.surface;
+        }
+
+        Behavior on color {
+          ColorAnimation {
+            duration: 120
+          }
+        }
+
+        Text {
+          id: powerLabel
+          anchors.centerIn: parent
+          text: "Power"
+          color: root.powerMenuOpen ? Theme.accentText : Theme.text
+          font.pixelSize: Theme.fontSizeSmall
+          font.weight: Font.Medium
+        }
+
+        MouseArea {
+          id: powerMouse
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: root.togglePowerMenu()
+        }
+      }
     }
   }
 
