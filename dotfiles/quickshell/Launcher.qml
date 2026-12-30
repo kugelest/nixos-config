@@ -18,7 +18,7 @@ PanelWindow {
     {
       id: "reload",
       name: "Reload",
-      subtitle: "Reload Hyprland & restart Quickshell",
+      subtitle: "Reload Hyprland, Kitty & restart Quickshell",
       key: "H",
       accent: Theme.success
     },
@@ -245,7 +245,11 @@ PanelWindow {
   function runPowerAction(actionId) {
     root.hide();
     if (actionId === "reload") {
-      Quickshell.execDetached(["sh", "-c", "hyprctl reload; qs kill; sleep 0.3; exec quickshell"]);
+      Quickshell.execDetached([
+        "sh",
+        "-c",
+        "hyprctl reload; pkill -USR1 -x kitty 2>/dev/null || pkill -USR1 -x .kitty-wrapped 2>/dev/null || true; qs kill; sleep 0.3; exec quickshell"
+      ]);
     } else if (actionId === "logout") {
       Hyprland.dispatch("hl.dsp.exit()");
     } else if (actionId === "suspend") {
