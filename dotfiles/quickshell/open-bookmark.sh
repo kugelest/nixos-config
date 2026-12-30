@@ -25,42 +25,134 @@ detect_browser_hint() {
   printf '%s' "$hint"
 }
 
+browser_class_regex() {
+  case "$1" in
+    *firefox*|*librewolf*|*zen*)
+      printf '%s' '^(firefox|org[.]mozilla[.]firefox|librewolf|zen)'
+      ;;
+    *chromium*|*chrome*|*brave*|*vivaldi*)
+      printf '%s' '^(chromium|google-chrome|brave-browser|vivaldi)'
+      ;;
+    *)
+      printf '%s' "$1"
+      ;;
+  esac
+}
+
+lua_escape() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
 focus_browser() {
   command -v hyprctl >/dev/null 2>&1 || return 0
 
   browser_hint=$(detect_browser_hint)
-  active_class=$(
-    hyprctl activewindow 2>/dev/null | awk '
+  [ -n "$browser_hint" ] || return 0
+  class_re=$(browser_class_regex "$browser_hint")
+
+  # Find the most recently focused mapped browser window (address + workspace name)
+  win_info=$(
+    hyprctl clients 2>/dev/null | awk -v re="$class_re" '
+      function flush_win() {
+        if (addr != "" && mapped == 1 && (tolower(cls) ~ re || tolower(icls) ~ re)) {
+          if (best_addr == "" || fhist < best_fhist) {
+            best_addr = addr
+            best_ws = ws
+            best_fhist = fhist
+          }
+        }
+      }
+      /^Window [0-9a-fA-F]+/ {
+        flush_win()
+        addr = "0x" $2
+        mapped = 0
+        ws = ""
+        cls = ""
+        icls = ""
+        fhist = 999999
+        next
+      }
+      /^[[:space:]]*mapped:[[:space:]]*/ {
+        val = $0
+        sub(/^[[:space:]]*mapped:[[:space:]]*/, "", val)
+        mapped = val + 0
+        next
+      }
+      /^[[:space:]]*workspace:[[:space:]]*/ {
+        if (match($0, /\([^)]+\)/)) {
+          ws = substr($0, RSTART + 1, RLENGTH - 2)
+        }
+        next
+      }
       /^[[:space:]]*class:[[:space:]]*/ {
-        sub(/^[[:space:]]*class:[[:space:]]*/, "")
-        print tolower($0)
+        cls = $0
+        sub(/^[[:space:]]*class:[[:space:]]*/, "", cls)
+        next
+      }
+      /^[[:space:]]*initialClass:[[:space:]]*/ {
+        icls = $0
+        sub(/^[[:space:]]*initialClass:[[:space:]]*/, "", icls)
+        next
+      }
+      /^[[:space:]]*focusHistoryID:[[:space:]]*/ {
+        val = $0
+        sub(/^[[:space:]]*focusHistoryID:[[:space:]]*/, "", val)
+        fhist = val + 0
+        next
+      }
+      END {
+        flush_win()
+        if (best_addr != "") {
+          printf "%s\t%s\n", best_addr, best_ws
+        }
+      }
+    ' || true
+  )
+
+  [ -n "$win_info" ] || return 0
+
+  addr=$(printf '%s' "$win_info" | cut -f1)
+  ws_name=$(printf '%s' "$win_info" | cut -f2)
+
+  active_addr=$(
+    hyprctl activewindow 2>/dev/null | awk '
+      /^Window [0-9a-fA-F]+/ {
+        print "0x" $2
         exit
       }
     ' || true
   )
 
-  case "$browser_hint" in
-    *firefox*|*librewolf*|*zen*)
-      case "$active_class" in
-        firefox*|org.mozilla.firefox*|librewolf*|zen*) return 0 ;;
-      esac
-      hyprctl dispatch focuswindow "class:^(firefox|org\.mozilla\.firefox|librewolf|zen).*$" >/dev/null 2>&1 || true
-      ;;
-    *chromium*|*chrome*|*brave*|*vivaldi*)
-      case "$active_class" in
-        chromium*|google-chrome*|brave-browser*|vivaldi*) return 0 ;;
-      esac
-      hyprctl dispatch focuswindow "class:^(chromium|google-chrome|brave-browser|vivaldi).*$" >/dev/null 2>&1 || true
-      ;;
-    *)
-      if [ -n "$browser_hint" ]; then
-        case "$active_class" in
-          *"$browser_hint"*) return 0 ;;
-        esac
-        hyprctl dispatch focuswindow "class:(?i)${browser_hint}" >/dev/null 2>&1 || true
-      fi
+  active_ws=$(
+    hyprctl activeworkspace 2>/dev/null | awk '
+      NR == 1 {
+        if (match($0, /\([^)]+\)/)) {
+          print substr($0, RSTART + 1, RLENGTH - 2)
+        }
+        exit
+      }
+    ' || true
+  )
+
+  addr_lua=$(lua_escape "$addr")
+  ws_lua=$(lua_escape "$ws_name")
+
+  case "$ws_name" in
+    special:*)
+      special_name="${ws_name#special:}"
+      special_lua=$(lua_escape "$special_name")
+      hyprctl eval "local sp = hl.get_active_special_workspace(); if not sp or sp.name ~= \"${ws_lua}\" then hl.dispatch(hl.dsp.workspace.toggle_special(\"${special_lua}\")) end; hl.dispatch(hl.dsp.focus({ window = \"address:${addr_lua}\" }))" >/dev/null 2>&1 || true
+      return 0
       ;;
   esac
+
+  if [ -n "$ws_name" ] && [ "$ws_name" != "$active_ws" ]; then
+    hyprctl dispatch "hl.dsp.focus({ workspace = \"${ws_lua}\" })" >/dev/null 2>&1 || true
+  fi
+
+  if [ "$addr" != "$active_addr" ]; then
+    hyprctl dispatch "hl.dsp.focus({ window = \"address:${addr_lua}\" })" >/dev/null 2>&1 || true
+  fi
 }
 
 # 1. If BroTab is available and a matching tab is already open, switch to it
