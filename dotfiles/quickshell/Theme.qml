@@ -469,7 +469,13 @@ Singleton {
       if (t) {
         root.currentId = t.id;
         root.applyExternal(t, false);
+      } else {
+        root.applyExternal(root.current, false);
       }
+    }
+
+    onLoadFailed: {
+      root.applyExternal(root.current, false);
     }
   }
 }
