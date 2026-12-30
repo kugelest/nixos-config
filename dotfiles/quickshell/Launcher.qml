@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 
@@ -11,6 +12,9 @@ PanelWindow {
   property bool shown: false
   property int activeTab: 0 // 0 = Apps, 1 = Themes, 2 = Power
   property string query: ""
+  property var usageStats: ({ apps: {}, themes: {}, power: {} })
+  property var sortUsage: ({ apps: {}, themes: {}, power: {} })
+  property real sortNow: Date.now()
 
   readonly property color tabAccent: root.activeTab === 2 ? Theme.danger : Theme.accent
   readonly property string searchPlaceholder: {
@@ -22,6 +26,25 @@ PanelWindow {
     if (root.activeTab === 1) return root.filteredThemes.length;
     if (root.activeTab === 2) return root.filteredPowerActions.length;
     return root.filteredApps.length;
+  }
+
+  FileView {
+    id: usageFile
+    path: Theme.stateDir + "/launcher-usage.json"
+    preload: true
+    printErrors: false
+
+    onLoaded: {
+      try {
+        const parsed = JSON.parse(text());
+        root.usageStats = root.cloneUsage(parsed);
+        if (!root.shown) {
+          root.refreshSortUsage();
+        }
+      } catch (e) {
+        // Ignore malformed or empty usage file
+      }
+    }
   }
 
   readonly property var powerActions: [
@@ -133,12 +156,66 @@ PanelWindow {
     }
   }
 
-  function currentThemeListIndex() {
-    const themes = root.filteredThemes;
-    for (let i = 0; i < themes.length; i++) {
-      if (themes[i].id === Theme.currentId) return i;
+  function normalizeBucket(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object") return out;
+    const keys = Object.keys(raw);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const entry = raw[k];
+      if (entry && typeof entry === "object") {
+        const count = Number(entry.count) || 0;
+        const lastUsed = Number(entry.lastUsed) || 0;
+        if (count > 0) {
+          out[k] = { count: count, lastUsed: lastUsed };
+        }
+      }
     }
-    return 0;
+    return out;
+  }
+
+  function cloneUsage(stats) {
+    return {
+      apps: root.normalizeBucket(stats && stats.apps),
+      themes: root.normalizeBucket(stats && stats.themes),
+      power: root.normalizeBucket(stats && stats.power)
+    };
+  }
+
+  function refreshSortUsage() {
+    root.sortNow = Date.now();
+    root.sortUsage = root.cloneUsage(root.usageStats);
+  }
+
+  function entryFrecency(usageMap, key, now) {
+    if (!key || !usageMap) return { score: 0, lastUsed: 0 };
+    const entry = usageMap[key];
+    if (!entry || entry.count <= 0) return { score: 0, lastUsed: 0 };
+    const ageDays = Math.max(0, (now - entry.lastUsed) / 86400000);
+    return {
+      score: entry.count * (1 + Math.pow(0.5, ageDays / 7)),
+      lastUsed: entry.lastUsed
+    };
+  }
+
+  function saveUsage() {
+    const payload = JSON.stringify(root.usageStats);
+    const script =
+      "mkdir -p \"$1\" && printf '%s\\n' \"$2\" > \"$1/launcher-usage.json.tmp\" && mv -f \"$1/launcher-usage.json.tmp\" \"$1/launcher-usage.json\"";
+    Quickshell.execDetached(["sh", "-c", script, "qs-usage", Theme.stateDir, payload]);
+  }
+
+  function recordUsage(bucket, key) {
+    if (!key) return;
+    const next = root.cloneUsage(root.usageStats);
+    if (!next[bucket]) next[bucket] = {};
+    const prev = next[bucket][key];
+    next[bucket][key] = {
+      count: (prev ? prev.count : 0) + 1,
+      lastUsed: Date.now()
+    };
+    root.usageStats = next;
+    root.saveUsage();
   }
 
   function focusSearch() {
@@ -147,14 +224,13 @@ PanelWindow {
 
   function resetSelections() {
     appList.currentIndex = 0;
-    const themeIdx = root.currentThemeListIndex();
-    themeList.currentIndex = themeIdx;
+    themeList.currentIndex = 0;
     powerList.currentIndex = 0;
     Qt.callLater(() => {
       if (root.activeTab === 0) {
         appList.positionViewAtBeginning();
       } else if (root.activeTab === 1) {
-        themeList.positionViewAtIndex(themeList.currentIndex, ListView.Contain);
+        themeList.positionViewAtBeginning();
       } else if (root.activeTab === 2) {
         powerList.positionViewAtBeginning();
       }
@@ -165,6 +241,7 @@ PanelWindow {
     root.activeTab = ((tab % 3) + 3) % 3;
     root.query = "";
     searchInput.text = "";
+    root.refreshSortUsage();
     root.resetSelections();
     if (root.shown) {
       root.focusSearch();
@@ -190,6 +267,7 @@ PanelWindow {
     root.query = "";
     searchInput.text = "";
     root.activeTab = targetTab;
+    root.refreshSortUsage();
     root.shown = true;
     root.resetSelections();
     root.focusSearch();
@@ -250,14 +328,22 @@ PanelWindow {
     }
   }
 
+  function selectTheme(themeId) {
+    if (!themeId) return;
+    root.recordUsage("themes", themeId);
+    Theme.setTheme(themeId);
+  }
+
   function applySelectedTheme() {
     const themes = root.filteredThemes;
     if (themes.length === 0) return;
     const idx = Math.max(0, Math.min(themeList.currentIndex, themes.length - 1));
-    Theme.setTheme(themes[idx].id);
+    root.selectTheme(themes[idx].id);
   }
 
   function runPowerAction(actionId) {
+    if (!actionId) return;
+    root.recordUsage("power", actionId);
     root.hide();
     if (actionId === "reload") {
       Quickshell.execDetached([
@@ -285,6 +371,7 @@ PanelWindow {
 
   function launch(entry) {
     if (!entry) return;
+    root.recordUsage("apps", entry.id || entry.name || "");
     root.hide();
     if (entry.runInTerminal && entry.command && entry.command.length > 0) {
       const args = ["kitty", "-e"];
@@ -314,6 +401,8 @@ PanelWindow {
   readonly property var filteredApps: {
     const q = root.query.trim().toLowerCase();
     const all = DesktopEntries.applications.values;
+    const usageMap = root.sortUsage.apps;
+    const now = root.sortNow;
     const scored = [];
 
     for (let i = 0; i < all.length; i++) {
@@ -324,9 +413,17 @@ PanelWindow {
       const genericName = (app.genericName || "").toLowerCase();
       const comment = (app.comment || "").toLowerCase();
       const id = (app.id || "").toLowerCase();
+      const usageKey = app.id || app.name || "";
+      const freq = root.entryFrecency(usageMap, usageKey, now);
 
       if (q.length === 0) {
-        scored.push({ app: app, rank: 0, name: name });
+        scored.push({
+          app: app,
+          rank: 0,
+          score: freq.score,
+          lastUsed: freq.lastUsed,
+          name: name
+        });
         continue;
       }
 
@@ -349,12 +446,20 @@ PanelWindow {
       }
 
       if (rank !== -1) {
-        scored.push({ app: app, rank: rank, name: name });
+        scored.push({
+          app: app,
+          rank: rank,
+          score: freq.score,
+          lastUsed: freq.lastUsed,
+          name: name
+        });
       }
     }
 
     scored.sort((a, b) => {
       if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.score !== b.score) return b.score - a.score;
+      if (a.lastUsed !== b.lastUsed) return b.lastUsed - a.lastUsed;
       return a.name.localeCompare(b.name);
     });
 
@@ -368,17 +473,21 @@ PanelWindow {
   readonly property var filteredThemes: {
     const q = root.query.trim().toLowerCase();
     const all = Theme.themes;
-    if (q.length === 0) return all;
-
+    const usageMap = root.sortUsage.themes;
+    const now = root.sortNow;
     const scored = [];
+
     for (let i = 0; i < all.length; i++) {
       const theme = all[i];
       const name = (theme.name || "").toLowerCase();
       const id = (theme.id || "").toLowerCase();
       const tagline = (theme.tagline || "").toLowerCase();
+      const freq = root.entryFrecency(usageMap, theme.id, now);
 
       let rank = -1;
-      if (name.startsWith(q) || id.startsWith(q)) {
+      if (q.length === 0) {
+        rank = 0;
+      } else if (name.startsWith(q) || id.startsWith(q)) {
         rank = 0;
       } else if (name.indexOf(q) !== -1 || id.indexOf(q) !== -1) {
         rank = 1;
@@ -387,12 +496,20 @@ PanelWindow {
       }
 
       if (rank !== -1) {
-        scored.push({ theme: theme, rank: rank, order: i });
+        scored.push({
+          theme: theme,
+          rank: rank,
+          score: freq.score,
+          lastUsed: freq.lastUsed,
+          order: i
+        });
       }
     }
 
     scored.sort((a, b) => {
       if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.score !== b.score) return b.score - a.score;
+      if (a.lastUsed !== b.lastUsed) return b.lastUsed - a.lastUsed;
       return a.order - b.order;
     });
 
@@ -406,17 +523,21 @@ PanelWindow {
   readonly property var filteredPowerActions: {
     const q = root.query.trim().toLowerCase();
     const all = root.powerActions;
-    if (q.length === 0) return all;
-
+    const usageMap = root.sortUsage.power;
+    const now = root.sortNow;
     const scored = [];
+
     for (let i = 0; i < all.length; i++) {
       const action = all[i];
       const name = (action.name || "").toLowerCase();
       const id = (action.id || "").toLowerCase();
       const subtitle = (action.subtitle || "").toLowerCase();
+      const freq = root.entryFrecency(usageMap, action.id, now);
 
       let rank = -1;
-      if (name.startsWith(q) || id.startsWith(q)) {
+      if (q.length === 0) {
+        rank = 0;
+      } else if (name.startsWith(q) || id.startsWith(q)) {
         rank = 0;
       } else if (name.indexOf(q) !== -1 || id.indexOf(q) !== -1) {
         rank = 1;
@@ -425,12 +546,20 @@ PanelWindow {
       }
 
       if (rank !== -1) {
-        scored.push({ action: action, rank: rank, order: i });
+        scored.push({
+          action: action,
+          rank: rank,
+          score: freq.score,
+          lastUsed: freq.lastUsed,
+          order: i
+        });
       }
     }
 
     scored.sort((a, b) => {
       if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.score !== b.score) return b.score - a.score;
+      if (a.lastUsed !== b.lastUsed) return b.lastUsed - a.lastUsed;
       return a.order - b.order;
     });
 
@@ -449,18 +578,8 @@ PanelWindow {
 
   onFilteredThemesChanged: {
     if (!themeList) return;
-    if (root.query.trim().length === 0) {
-      const idx = root.currentThemeListIndex();
-      themeList.currentIndex = idx;
-      Qt.callLater(() => {
-        if (root.query.trim().length === 0) {
-          themeList.positionViewAtIndex(themeList.currentIndex, ListView.Contain);
-        }
-      });
-    } else {
-      themeList.currentIndex = 0;
-      themeList.positionViewAtBeginning();
-    }
+    themeList.currentIndex = 0;
+    themeList.positionViewAtBeginning();
   }
 
   onFilteredPowerActionsChanged: {
@@ -518,7 +637,7 @@ PanelWindow {
         spacing: 8
 
         Rectangle {
-          Layout.preferredHeight: 32
+          Layout.preferredHeight: 34
           Layout.preferredWidth: tabRow.implicitWidth + 8
           radius: Theme.radius
           color: Theme.surface
@@ -532,18 +651,19 @@ PanelWindow {
 
             Repeater {
               model: [
-                { label: "Apps", tabIndex: 0 },
-                { label: "Themes", tabIndex: 1 },
-                { label: "Power", tabIndex: 2 }
+                { label: "Apps", shortcut: "Super+Space", tabIndex: 0 },
+                { label: "Themes", shortcut: "", tabIndex: 1 },
+                { label: "Power", shortcut: "Super+P", tabIndex: 2 }
               ]
 
               delegate: Rectangle {
                 id: tabPill
                 required property var modelData
                 readonly property bool isCurrent: root.activeTab === modelData.tabIndex
+                readonly property bool hasShortcut: modelData.shortcut.length > 0
 
-                width: tabLabel.implicitWidth + 22
-                height: 24
+                width: tabContent.implicitWidth + 16
+                height: 26
                 radius: Math.max(0, Theme.radius - 2)
                 color: {
                   if (isCurrent) return modelData.tabIndex === 2 ? Theme.danger : Theme.accent;
@@ -557,13 +677,41 @@ PanelWindow {
                   }
                 }
 
-                Text {
-                  id: tabLabel
+                Row {
+                  id: tabContent
                   anchors.centerIn: parent
-                  text: tabPill.modelData.label
-                  color: tabPill.isCurrent ? Theme.accentText : Theme.textMuted
-                  font.pixelSize: Theme.fontSizeSmall
-                  font.weight: tabPill.isCurrent ? Font.DemiBold : Font.Medium
+                  spacing: 6
+
+                  Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: tabPill.modelData.label
+                    color: tabPill.isCurrent ? Theme.accentText : Theme.textMuted
+                    font.pixelSize: Theme.fontSizeSmall
+                    font.weight: tabPill.isCurrent ? Font.DemiBold : Font.Medium
+                  }
+
+                  Rectangle {
+                    visible: tabPill.hasShortcut
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: shortcutLabel.implicitWidth + 8
+                    height: 17
+                    radius: Math.max(0, Math.min(4, Theme.radius - 2))
+                    color: tabPill.isCurrent
+                      ? Qt.rgba(Theme.accentText.r, Theme.accentText.g, Theme.accentText.b, 0.16)
+                      : Theme.bg
+                    border.width: tabPill.isCurrent ? 0 : 1
+                    border.color: Theme.border
+
+                    Text {
+                      id: shortcutLabel
+                      anchors.centerIn: parent
+                      text: tabPill.modelData.shortcut
+                      color: tabPill.isCurrent ? Theme.accentText : Theme.textDim
+                      opacity: tabPill.isCurrent ? 0.9 : 1.0
+                      font.pixelSize: Theme.fontSizeSmall - 2
+                      font.weight: Font.Medium
+                    }
+                  }
                 }
 
                 MouseArea {
@@ -928,7 +1076,7 @@ PanelWindow {
             cursorShape: Qt.PointingHandCursor
             onClicked: {
               themeList.currentIndex = themeRow.index;
-              Theme.setTheme(themeRow.modelData.id);
+              root.selectTheme(themeRow.modelData.id);
               searchInput.forceActiveFocus();
             }
           }
