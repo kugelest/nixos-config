@@ -27,6 +27,15 @@ Guidance for AI coding agents working in this NixOS + Home Manager flake reposit
 - Keep `modules/home/common.nix` and `modules/nixos/common.nix` strictly CLI/headless-safe and compatible with both `x86_64-linux` and `aarch64-linux`.
 - Put shared desktop/GUI configuration in `modules/home/desktop.nix` (and its sub-modules like `modules/home/firefox.nix`) or `modules/nixos/desktop.nix`, and put machine-specific overrides in `hosts/nixos/` or `hosts/hp-laptop/`.
 
+### 4. Never Commit Sensitive Secrets
+- This repository must **never** contain sensitive secrets — no API keys, access tokens, passwords, private keys, certificates, or credentials in `.nix` files, `dotfiles/`, or anywhere else in the repo.
+- In addition to Git exposure, everything in the flake is copied to the world-readable `/nix/store`. Generate or inject runtime secrets outside the repository and Nix store (see `kavita-token-init` in `modules/nixos/kavita.nix`).
+- Always review staged changes before committing to ensure no sensitive secrets are included.
+
+### 5. Always Commit and Push Changes Automatically
+- After completing and verifying changes, always stage (`git add`), commit with a clear, concise message, and `git push` automatically without waiting to be asked.
+- Verify no sensitive secrets are included before committing and pushing.
+
 ## Repository Structure
 
 ```text
@@ -71,8 +80,7 @@ modules/
   - Partition mounts on `server` use labels (`BOOT`, `swap`, `nixos`); do not modify them unless asked.
 - **Keep `dotfiles/bash/bashrc` portable**: It is shared between NixOS and Termux. Guard tool integrations (e.g. `command -v ...`) and Termux-specific behavior rather than assuming NixOS-only paths.
 - **Hyprland uses Lua config**: Edit `dotfiles/hyprland/hyprland.lua` (not `hyprland.conf`). Ignore `.orig` backup files unless explicitly asked to inspect or clean them up.
-- **No secrets in the repo**: Everything in the flake is copied to the world-readable `/nix/store`. Never commit API keys, tokens, or passwords in `.nix` files or `dotfiles/`. Generate or inject runtime secrets outside the Nix store (see `kavita-token-init` in `modules/nixos/kavita.nix`).
-- **Shared defaults**: Use `lib.mkDefault` in shared modules (`modules/*/common.nix`) when a host may need to override a value.
+- **Shared defaults**: Use `lib.mkDefault` in shared modules (`modules/*/common.nix`, `modules/nixos/desktop.nix`) when a host may need to override a value.
 - **Avoid unsolicited `flake.lock` updates**: Do not run `nix flake update` unless explicitly requested.
 
 ## Formatting & Verification
