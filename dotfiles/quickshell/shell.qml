@@ -21,12 +21,20 @@ ShellRoot {
       launcher.show(0);
     }
 
+    function toggleBookmarks(): void {
+      launcher.toggleBookmarks();
+    }
+
+    function openBookmarks(): void {
+      launcher.show(1);
+    }
+
     function toggleThemes(): void {
       launcher.toggleThemes();
     }
 
     function openThemes(): void {
-      launcher.show(1);
+      launcher.show(2);
     }
 
     function togglePower(): void {
@@ -34,7 +42,7 @@ ShellRoot {
     }
 
     function openPower(): void {
-      launcher.show(2);
+      launcher.show(3);
     }
 
     function close(): void {

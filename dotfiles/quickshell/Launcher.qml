@@ -10,21 +10,25 @@ PanelWindow {
   id: root
 
   property bool shown: false
-  property int activeTab: 0 // 0 = Apps, 1 = Themes, 2 = Power
+  property int activeTab: 0 // 0 = Apps, 1 = Bookmarks, 2 = Themes, 3 = Power
   property string query: ""
-  property var usageStats: ({ apps: {}, themes: {}, power: {} })
-  property var sortUsage: ({ apps: {}, themes: {}, power: {} })
+  property var usageStats: ({ apps: {}, bookmarks: {}, themes: {}, power: {} })
+  property var sortUsage: ({ apps: {}, bookmarks: {}, themes: {}, power: {} })
   property real sortNow: Date.now()
 
-  readonly property color tabAccent: root.activeTab === 2 ? Theme.danger : Theme.accent
+  readonly property int tabCount: 4
+  readonly property string bookmarkOpener: (Quickshell.env("HOME") || "") + "/.config/quickshell/open-bookmark.sh"
+  readonly property color tabAccent: root.activeTab === 3 ? Theme.danger : Theme.accent
   readonly property string searchPlaceholder: {
-    if (root.activeTab === 1) return "Search themes...";
-    if (root.activeTab === 2) return "Search power actions...";
+    if (root.activeTab === 1) return "Search bookmarks...";
+    if (root.activeTab === 2) return "Search themes...";
+    if (root.activeTab === 3) return "Search power actions...";
     return "Search apps...";
   }
   readonly property int activeResultCount: {
-    if (root.activeTab === 1) return root.filteredThemes.length;
-    if (root.activeTab === 2) return root.filteredPowerActions.length;
+    if (root.activeTab === 1) return root.filteredBookmarks.length;
+    if (root.activeTab === 2) return root.filteredThemes.length;
+    if (root.activeTab === 3) return root.filteredPowerActions.length;
     return root.filteredApps.length;
   }
 
@@ -46,6 +50,41 @@ PanelWindow {
       }
     }
   }
+
+  readonly property var bookmarks: [
+    {
+      id: "youtube",
+      name: "YouTube",
+      url: "https://www.youtube.com",
+      matchHost: "youtube.com",
+      subtitle: "youtube.com",
+      accent: Theme.danger
+    },
+    {
+      id: "mdblist",
+      name: "MDBList",
+      url: "https://mdblist.com",
+      matchHost: "mdblist.com",
+      subtitle: "mdblist.com",
+      accent: Theme.warning
+    },
+    {
+      id: "gemini",
+      name: "Gemini",
+      url: "https://gemini.google.com",
+      matchHost: "gemini.google.com",
+      subtitle: "gemini.google.com",
+      accent: Theme.accent
+    },
+    {
+      id: "antigravity",
+      name: "Antigravity",
+      url: "https://antigravity.google.com",
+      matchHost: "antigravity.google.com",
+      subtitle: "antigravity.google.com",
+      accent: Theme.success
+    }
+  ]
 
   readonly property var powerActions: [
     {
@@ -79,6 +118,81 @@ PanelWindow {
       accent: Theme.danger
     }
   ]
+
+  component BookmarkIcon: Canvas {
+    property string iconId: ""
+    property color strokeColor: Theme.textMuted
+
+    antialiasing: true
+    onStrokeColorChanged: requestPaint()
+    onIconIdChanged: requestPaint()
+    onVisibleChanged: if (visible) requestPaint()
+
+    onPaint: {
+      const ctx = getContext("2d");
+      ctx.reset();
+      ctx.scale(width / 28, height / 28);
+      ctx.strokeStyle = strokeColor;
+      ctx.fillStyle = strokeColor;
+      ctx.lineWidth = 2.1;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      if (iconId === "youtube") {
+        ctx.beginPath();
+        ctx.roundedRect(3.5, 6.5, 21, 15, 4, 4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(12, 10.5);
+        ctx.lineTo(18, 14);
+        ctx.lineTo(12, 17.5);
+        ctx.closePath();
+        ctx.fill();
+      } else if (iconId === "mdblist") {
+        ctx.beginPath();
+        ctx.roundedRect(4.5, 5.5, 19, 17, 2.5, 2.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(9, 10.5);
+        ctx.lineTo(19, 10.5);
+        ctx.moveTo(9, 14);
+        ctx.lineTo(19, 14);
+        ctx.moveTo(9, 17.5);
+        ctx.lineTo(15.5, 17.5);
+        ctx.stroke();
+      } else if (iconId === "gemini") {
+        ctx.beginPath();
+        ctx.moveTo(14, 4.5);
+        ctx.quadraticCurveTo(14, 14, 23.5, 14);
+        ctx.quadraticCurveTo(14, 14, 14, 23.5);
+        ctx.quadraticCurveTo(14, 14, 4.5, 14);
+        ctx.quadraticCurveTo(14, 14, 14, 4.5);
+        ctx.closePath();
+        ctx.stroke();
+      } else if (iconId === "antigravity") {
+        ctx.beginPath();
+        ctx.moveTo(6.5, 21.5);
+        ctx.lineTo(14, 6);
+        ctx.lineTo(21.5, 21.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(14, 16, 4.5, Math.PI * 1.15, Math.PI * 1.85, false);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(14, 14, 8.5, 0, Math.PI * 2, false);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(5.5, 14);
+        ctx.lineTo(22.5, 14);
+        ctx.moveTo(14, 5.5);
+        ctx.quadraticCurveTo(18.5, 14, 14, 22.5);
+        ctx.moveTo(14, 5.5);
+        ctx.quadraticCurveTo(9.5, 14, 14, 22.5);
+        ctx.stroke();
+      }
+    }
+  }
 
   component PowerIcon: Canvas {
     property string iconId: ""
@@ -177,6 +291,7 @@ PanelWindow {
   function cloneUsage(stats) {
     return {
       apps: root.normalizeBucket(stats && stats.apps),
+      bookmarks: root.normalizeBucket(stats && stats.bookmarks),
       themes: root.normalizeBucket(stats && stats.themes),
       power: root.normalizeBucket(stats && stats.power)
     };
@@ -224,21 +339,24 @@ PanelWindow {
 
   function resetSelections() {
     appList.currentIndex = 0;
+    bookmarkList.currentIndex = 0;
     themeList.currentIndex = 0;
     powerList.currentIndex = 0;
     Qt.callLater(() => {
       if (root.activeTab === 0) {
         appList.positionViewAtBeginning();
       } else if (root.activeTab === 1) {
-        themeList.positionViewAtBeginning();
+        bookmarkList.positionViewAtBeginning();
       } else if (root.activeTab === 2) {
+        themeList.positionViewAtBeginning();
+      } else if (root.activeTab === 3) {
         powerList.positionViewAtBeginning();
       }
     });
   }
 
   function switchTab(tab) {
-    root.activeTab = ((tab % 3) + 3) % 3;
+    root.activeTab = ((tab % root.tabCount) + root.tabCount) % root.tabCount;
     root.query = "";
     searchInput.text = "";
     root.refreshSortUsage();
@@ -253,7 +371,7 @@ PanelWindow {
   }
 
   function show(tab) {
-    const targetTab = (tab === 1 || tab === 2) ? tab : 0;
+    const targetTab = (tab >= 0 && tab < root.tabCount) ? tab : 0;
     const focused = Hyprland.focusedMonitor;
     if (focused) {
       const screens = Quickshell.screens;
@@ -278,7 +396,7 @@ PanelWindow {
   }
 
   function toggleTab(tab) {
-    const targetTab = (tab === 1 || tab === 2) ? tab : 0;
+    const targetTab = (tab >= 0 && tab < root.tabCount) ? tab : 0;
     if (root.shown && root.activeTab === targetTab) {
       root.hide();
     } else if (root.shown) {
@@ -292,21 +410,28 @@ PanelWindow {
     root.toggleTab(0);
   }
 
-  function toggleThemes() {
+  function toggleBookmarks() {
     root.toggleTab(1);
   }
 
-  function togglePower() {
+  function toggleThemes() {
     root.toggleTab(2);
+  }
+
+  function togglePower() {
+    root.toggleTab(3);
   }
 
   function moveSelection(delta) {
     let list = appList;
     let count = root.filteredApps.length;
     if (root.activeTab === 1) {
+      list = bookmarkList;
+      count = root.filteredBookmarks.length;
+    } else if (root.activeTab === 2) {
       list = themeList;
       count = root.filteredThemes.length;
-    } else if (root.activeTab === 2) {
+    } else if (root.activeTab === 3) {
       list = powerList;
       count = root.filteredPowerActions.length;
     }
@@ -322,10 +447,26 @@ PanelWindow {
     if (root.activeTab === 0) {
       root.launchSelected();
     } else if (root.activeTab === 1) {
-      root.applySelectedTheme();
+      root.openSelectedBookmark();
     } else if (root.activeTab === 2) {
+      root.applySelectedTheme();
+    } else if (root.activeTab === 3) {
       root.runSelectedPower();
     }
+  }
+
+  function openBookmark(entry) {
+    if (!entry || !entry.url) return;
+    root.recordUsage("bookmarks", entry.id || entry.url);
+    root.hide();
+    Quickshell.execDetached(["sh", root.bookmarkOpener, entry.url, entry.matchHost || ""]);
+  }
+
+  function openSelectedBookmark() {
+    const items = root.filteredBookmarks;
+    if (items.length === 0) return;
+    const idx = Math.max(0, Math.min(bookmarkList.currentIndex, items.length - 1));
+    root.openBookmark(items[idx]);
   }
 
   function selectTheme(themeId) {
@@ -470,6 +611,57 @@ PanelWindow {
     return result;
   }
 
+  readonly property var filteredBookmarks: {
+    const q = root.query.trim().toLowerCase();
+    const all = root.bookmarks;
+    const usageMap = root.sortUsage.bookmarks;
+    const now = root.sortNow;
+    const scored = [];
+
+    for (let i = 0; i < all.length; i++) {
+      const bookmark = all[i];
+      const name = (bookmark.name || "").toLowerCase();
+      const id = (bookmark.id || "").toLowerCase();
+      const subtitle = (bookmark.subtitle || "").toLowerCase();
+      const url = (bookmark.url || "").toLowerCase();
+      const freq = root.entryFrecency(usageMap, bookmark.id || bookmark.url, now);
+
+      let rank = -1;
+      if (q.length === 0) {
+        rank = 0;
+      } else if (name.startsWith(q) || id.startsWith(q)) {
+        rank = 0;
+      } else if (name.indexOf(q) !== -1 || id.indexOf(q) !== -1) {
+        rank = 1;
+      } else if (subtitle.indexOf(q) !== -1 || url.indexOf(q) !== -1) {
+        rank = 2;
+      }
+
+      if (rank !== -1) {
+        scored.push({
+          bookmark: bookmark,
+          rank: rank,
+          score: freq.score,
+          lastUsed: freq.lastUsed,
+          order: i
+        });
+      }
+    }
+
+    scored.sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.score !== b.score) return b.score - a.score;
+      if (a.lastUsed !== b.lastUsed) return b.lastUsed - a.lastUsed;
+      return a.order - b.order;
+    });
+
+    const result = [];
+    for (let i = 0; i < scored.length; i++) {
+      result.push(scored[i].bookmark);
+    }
+    return result;
+  }
+
   readonly property var filteredThemes: {
     const q = root.query.trim().toLowerCase();
     const all = Theme.themes;
@@ -576,6 +768,12 @@ PanelWindow {
     appList.positionViewAtBeginning();
   }
 
+  onFilteredBookmarksChanged: {
+    if (!bookmarkList) return;
+    bookmarkList.currentIndex = 0;
+    bookmarkList.positionViewAtBeginning();
+  }
+
   onFilteredThemesChanged: {
     if (!themeList) return;
     themeList.currentIndex = 0;
@@ -652,8 +850,9 @@ PanelWindow {
             Repeater {
               model: [
                 { label: "Apps", shortcut: "Super+Space", tabIndex: 0 },
-                { label: "Themes", shortcut: "Super+T", tabIndex: 1 },
-                { label: "Power", shortcut: "Super+P", tabIndex: 2 }
+                { label: "Bookmarks", shortcut: "Super+B", tabIndex: 1 },
+                { label: "Themes", shortcut: "Super+T", tabIndex: 2 },
+                { label: "Power", shortcut: "Super+P", tabIndex: 3 }
               ]
 
               delegate: Rectangle {
@@ -661,11 +860,11 @@ PanelWindow {
                 required property var modelData
                 readonly property bool isCurrent: root.activeTab === modelData.tabIndex
 
-                width: Math.max(76, tabContent.implicitWidth + 20)
+                width: Math.max(70, tabContent.implicitWidth + 18)
                 height: 36
                 radius: Math.max(0, Theme.radius - 2)
                 color: {
-                  if (isCurrent) return modelData.tabIndex === 2 ? Theme.danger : Theme.accent;
+                  if (isCurrent) return modelData.tabIndex === 3 ? Theme.danger : Theme.accent;
                   if (tabMouse.containsMouse) return Theme.surfaceHover;
                   return "transparent";
                 }
@@ -921,12 +1120,123 @@ PanelWindow {
         }
       }
 
-      // Tab 1: Themes
+      // Tab 1: Bookmarks
+      ListView {
+        id: bookmarkList
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        visible: root.activeTab === 1
+        clip: true
+        spacing: 6
+        currentIndex: 0
+        highlightFollowsCurrentItem: true
+        boundsBehavior: Flickable.StopAtBounds
+        model: root.filteredBookmarks
+
+        delegate: Rectangle {
+          id: bookmarkRow
+          required property var modelData
+          required property int index
+
+          readonly property bool selected: bookmarkList.currentIndex === index
+
+          width: bookmarkList.width
+          height: 54
+          radius: Theme.radius
+          color: {
+            if (selected) return Theme.surfaceHover;
+            if (bookmarkMouse.containsMouse) return Theme.surface;
+            return "transparent";
+          }
+
+          Behavior on color {
+            ColorAnimation {
+              duration: 120
+            }
+          }
+
+          Rectangle {
+            visible: bookmarkRow.selected
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: 26
+            radius: Math.min(2, Theme.radius)
+            color: bookmarkRow.modelData.accent
+          }
+
+          RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 14
+            anchors.rightMargin: 12
+            spacing: 12
+
+            Rectangle {
+              Layout.preferredWidth: 34
+              Layout.preferredHeight: 34
+              Layout.alignment: Qt.AlignVCenter
+              radius: Theme.radius
+              color: bookmarkRow.selected ? Theme.bg : Theme.surface
+
+              BookmarkIcon {
+                anchors.centerIn: parent
+                width: 20
+                height: 20
+                iconId: bookmarkRow.modelData.id
+                strokeColor: (bookmarkRow.selected || bookmarkMouse.containsMouse) ? bookmarkRow.modelData.accent : Theme.textMuted
+              }
+            }
+
+            ColumnLayout {
+              Layout.fillWidth: true
+              Layout.alignment: Qt.AlignVCenter
+              spacing: 2
+
+              Text {
+                Layout.fillWidth: true
+                text: bookmarkRow.modelData.name
+                color: Theme.text
+                font.pixelSize: Theme.fontSize
+                font.weight: bookmarkRow.selected ? Font.DemiBold : Font.Normal
+                elide: Text.ElideRight
+                maximumLineCount: 1
+              }
+
+              Text {
+                Layout.fillWidth: true
+                text: bookmarkRow.modelData.subtitle
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSizeSmall - 1
+                elide: Text.ElideRight
+                maximumLineCount: 1
+              }
+            }
+          }
+
+          MouseArea {
+            id: bookmarkMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.openBookmark(bookmarkRow.modelData)
+          }
+        }
+
+        Text {
+          anchors.centerIn: parent
+          visible: bookmarkList.count === 0
+          text: "No matching bookmarks"
+          color: Theme.textMuted
+          font.pixelSize: Theme.fontSize
+        }
+      }
+
+      // Tab 2: Themes
       ListView {
         id: themeList
         Layout.fillWidth: true
         Layout.fillHeight: true
-        visible: root.activeTab === 1
+        visible: root.activeTab === 2
         clip: true
         spacing: 6
         currentIndex: 0
@@ -1075,12 +1385,12 @@ PanelWindow {
         }
       }
 
-      // Tab 2: Power
+      // Tab 3: Power
       ListView {
         id: powerList
         Layout.fillWidth: true
         Layout.fillHeight: true
-        visible: root.activeTab === 2
+        visible: root.activeTab === 3
         clip: true
         spacing: 6
         currentIndex: 0

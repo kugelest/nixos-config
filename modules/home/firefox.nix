@@ -4,7 +4,23 @@
   pkgs,
   ...
 }:
+let
+  # Work around nixpkgs brotab installing firefox_mediator.json instead of brotab_mediator.json
+  brotabNativeHost = pkgs.writeTextDir "lib/mozilla/native-messaging-hosts/brotab_mediator.json" (
+    builtins.toJSON {
+      name = "brotab_mediator";
+      description = "This mediator exposes interface over TCP to control browser's tabs";
+      path = "${pkgs.brotab}/bin/bt_mediator";
+      type = "stdio";
+      allowed_extensions = [ "brotab_mediator@example.org" ];
+    }
+  );
+in
 {
+  home.packages = [
+    pkgs.brotab
+  ];
+
   home.sessionVariables = {
     BROWSER = "firefox";
   };
@@ -23,6 +39,10 @@
 
   programs.firefox = {
     enable = true;
+
+    nativeMessagingHosts = [
+      brotabNativeHost
+    ];
 
     languagePacks = [ "en-US" ];
 
@@ -84,6 +104,12 @@
             installation_mode = "force_installed";
             updates_disabled = true;
           };
+
+          "brotab_mediator@example.org" = {
+            install_url = moz "brotab";
+            installation_mode = "force_installed";
+            updates_disabled = true;
+          };
         };
 
       # Extension configuration
@@ -128,6 +154,8 @@
     profiles.default = {
       isDefault = true;
       settings = {
+        "browser.link.open_newwindow" = 3;
+        "browser.link.open_newwindow.override.external" = 3;
         "browser.translations.enable" = false;
         "layout.css.prefers-color-scheme.content-override" = 0; # 0=dark,1=light,2=system
         "ui.systemUsesDarkTheme" = 1;
