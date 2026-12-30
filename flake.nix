@@ -37,6 +37,11 @@
           hostDir = ./hosts/nixos;
         };
 
+        hp-laptop = mkHost {
+          system = "x86_64-linux";
+          hostDir = ./hosts/hp-laptop;
+        };
+
         server = mkHost {
           system = "aarch64-linux";
           hostDir = ./hosts/server;
