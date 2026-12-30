@@ -34,6 +34,7 @@
   programs.kdeconnect.enable = true;
   services.displayManager.ly.enable = true;
   services.fwupd.enable = true;
+  services.upower.enable = true;
 
   # Allow unfree packages
   nixpkgs.config.allowUnfree = true;
