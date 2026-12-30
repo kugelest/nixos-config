@@ -9,47 +9,44 @@ PanelWindow {
   id: root
 
   property bool shown: false
+  property int activeTab: 0 // 0 = Apps, 1 = Power
+  property int powerIndex: 0
   property string query: ""
 
   readonly property var powerActions: [
     {
-      isPowerAction: true,
-      powerId: "reload",
+      id: "reload",
       name: "Reload",
       subtitle: "Reload Hyprland & restart Quickshell",
-      keywords: ["reload", "restart", "refresh", "hyprland", "quickshell", "shell", "bar", "power"],
+      key: "H",
       accent: Theme.success
     },
     {
-      isPowerAction: true,
-      powerId: "logout",
+      id: "logout",
       name: "Logout",
       subtitle: "Exit Hyprland session",
-      keywords: ["logout", "log out", "sign out", "exit", "session", "power"],
+      key: "L",
       accent: Theme.accent
     },
     {
-      isPowerAction: true,
-      powerId: "suspend",
+      id: "suspend",
       name: "Suspend",
       subtitle: "Put system to sleep",
-      keywords: ["suspend", "sleep", "standby", "power"],
+      key: "S",
       accent: Theme.warning
     },
     {
-      isPowerAction: true,
-      powerId: "reboot",
+      id: "reboot",
       name: "Reboot",
       subtitle: "Restart the computer",
-      keywords: ["reboot", "restart", "reset", "power"],
+      key: "R",
       accent: Theme.warning
     },
     {
-      isPowerAction: true,
-      powerId: "shutdown",
+      id: "shutdown",
       name: "Shutdown",
       subtitle: "Power off the computer",
-      keywords: ["shutdown", "shut down", "poweroff", "power off", "halt", "turn off"],
+      key: "P",
       accent: Theme.danger
     }
   ]
@@ -130,7 +127,26 @@ PanelWindow {
     }
   }
 
-  function show() {
+  function focusActiveTab() {
+    if (root.activeTab === 0) {
+      Qt.callLater(() => searchInput.forceActiveFocus());
+    } else {
+      Qt.callLater(() => powerKeyTrap.forceActiveFocus());
+    }
+  }
+
+  function switchTab(tab) {
+    root.activeTab = tab === 1 ? 1 : 0;
+    if (root.activeTab === 1) {
+      root.powerIndex = 0;
+    }
+    if (root.shown) {
+      root.focusActiveTab();
+    }
+  }
+
+  function show(tab) {
+    const targetTab = tab === 1 ? 1 : 0;
     const focused = Hyprland.focusedMonitor;
     if (focused) {
       const screens = Quickshell.screens;
@@ -144,20 +160,33 @@ PanelWindow {
     root.query = "";
     searchInput.text = "";
     appList.currentIndex = 0;
+    root.powerIndex = 0;
+    root.activeTab = targetTab;
     root.shown = true;
-    Qt.callLater(() => searchInput.forceActiveFocus());
+    root.focusActiveTab();
   }
 
   function hide() {
     root.shown = false;
   }
 
-  function toggle() {
-    if (root.shown) {
+  function toggleTab(tab) {
+    const targetTab = tab === 1 ? 1 : 0;
+    if (root.shown && root.activeTab === targetTab) {
       root.hide();
+    } else if (root.shown) {
+      root.switchTab(targetTab);
     } else {
-      root.show();
+      root.show(targetTab);
     }
+  }
+
+  function toggle() {
+    root.toggleTab(0);
+  }
+
+  function togglePower() {
+    root.toggleTab(1);
   }
 
   function moveSelection(delta) {
@@ -168,6 +197,11 @@ PanelWindow {
     if (next >= count) next = 0;
     appList.currentIndex = next;
     appList.positionViewAtIndex(next, ListView.Contain);
+  }
+
+  function movePowerSelection(delta) {
+    const count = root.powerActions.length;
+    root.powerIndex = (root.powerIndex + delta + count) % count;
   }
 
   function runPowerAction(actionId) {
@@ -185,12 +219,14 @@ PanelWindow {
     }
   }
 
+  function runSelectedPower() {
+    if (root.powerIndex >= 0 && root.powerIndex < root.powerActions.length) {
+      root.runPowerAction(root.powerActions[root.powerIndex].id);
+    }
+  }
+
   function launch(entry) {
     if (!entry) return;
-    if (entry.isPowerAction) {
-      root.runPowerAction(entry.powerId);
-      return;
-    }
     root.hide();
     if (entry.runInTerminal && entry.command && entry.command.length > 0) {
       const args = ["kitty", "-e"];
@@ -259,29 +295,6 @@ PanelWindow {
       }
     }
 
-    if (q.length > 0) {
-      for (let i = 0; i < root.powerActions.length; i++) {
-        const action = root.powerActions[i];
-        const name = action.name.toLowerCase();
-        let rank = -1;
-        if (name.startsWith(q)) {
-          rank = 0;
-        } else if (name.indexOf(q) !== -1) {
-          rank = 1;
-        } else {
-          for (let k = 0; k < action.keywords.length; k++) {
-            if (action.keywords[k].indexOf(q) !== -1) {
-              rank = 2;
-              break;
-            }
-          }
-        }
-        if (rank !== -1) {
-          scored.push({ app: action, rank: rank, name: name });
-        }
-      }
-    }
-
     scored.sort((a, b) => {
       if (a.rank !== b.rank) return a.rank - b.rank;
       return a.name.localeCompare(b.name);
@@ -321,8 +334,8 @@ PanelWindow {
   Rectangle {
     id: card
     anchors.centerIn: parent
-    width: Math.min(560, parent.width - 40)
-    height: Math.min(480, parent.height - 80)
+    width: Math.min(520, parent.width - 40)
+    height: Math.min(470, parent.height - 80)
     radius: Theme.radiusLarge
     color: Theme.bgCard
     border.width: 1
@@ -340,280 +353,446 @@ PanelWindow {
       anchors.margins: 12
       spacing: 10
 
-      Rectangle {
+      // Tab bar
+      RowLayout {
         Layout.fillWidth: true
-        Layout.preferredHeight: 40
-        radius: Theme.radius
-        color: Theme.surface
-        border.width: 1
-        border.color: searchInput.activeFocus ? Theme.accent : Theme.border
+        spacing: 8
 
-        Behavior on border.color {
-          ColorAnimation {
-            duration: 120
-          }
-        }
+        Rectangle {
+          Layout.preferredHeight: 32
+          Layout.preferredWidth: tabRow.implicitWidth + 8
+          radius: Theme.radius
+          color: Theme.surface
+          border.width: 1
+          border.color: Theme.border
 
-        RowLayout {
-          anchors.fill: parent
-          anchors.leftMargin: 12
-          anchors.rightMargin: 12
-          spacing: 8
+          Row {
+            id: tabRow
+            anchors.centerIn: parent
+            spacing: 4
 
-          Text {
-            text: ">"
-            color: Theme.accent
-            font.pixelSize: Theme.fontSize + 1
-            font.bold: true
-          }
+            Repeater {
+              model: [
+                { label: "Apps", tabIndex: 0 },
+                { label: "Power", tabIndex: 1 }
+              ]
 
-          Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+              delegate: Rectangle {
+                id: tabPill
+                required property var modelData
+                readonly property bool isCurrent: root.activeTab === modelData.tabIndex
 
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              text: "Search apps..."
-              color: Theme.textDim
-              font.pixelSize: Theme.fontSize
-              visible: searchInput.text.length === 0
-            }
+                width: tabLabel.implicitWidth + 24
+                height: 24
+                radius: Theme.radius - 2
+                color: {
+                  if (isCurrent) return modelData.tabIndex === 1 ? Theme.danger : Theme.accent;
+                  if (tabMouse.containsMouse) return Theme.surfaceHover;
+                  return "transparent";
+                }
 
-            TextInput {
-              id: searchInput
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              color: Theme.text
-              selectionColor: Theme.accent
-              selectedTextColor: Theme.accentText
-              font.pixelSize: Theme.fontSize
-              clip: true
-
-              onTextChanged: root.query = text
-
-              Keys.onEscapePressed: root.hide()
-              Keys.onDownPressed: root.moveSelection(1)
-              Keys.onUpPressed: root.moveSelection(-1)
-              Keys.onTabPressed: root.moveSelection(1)
-              Keys.onBacktabPressed: root.moveSelection(-1)
-              Keys.onReturnPressed: root.launchSelected()
-              Keys.onEnterPressed: root.launchSelected()
-              Keys.onPressed: event => {
-                if ((event.modifiers & Qt.ControlModifier) !== 0) {
-                  if (event.key === Qt.Key_J || event.key === Qt.Key_N) {
-                    root.moveSelection(1);
-                    event.accepted = true;
-                  } else if (event.key === Qt.Key_K || event.key === Qt.Key_P) {
-                    root.moveSelection(-1);
-                    event.accepted = true;
+                Behavior on color {
+                  ColorAnimation {
+                    duration: 120
                   }
+                }
+
+                Text {
+                  id: tabLabel
+                  anchors.centerIn: parent
+                  text: tabPill.modelData.label
+                  color: tabPill.isCurrent ? Theme.accentText : Theme.textMuted
+                  font.pixelSize: Theme.fontSizeSmall
+                  font.weight: tabPill.isCurrent ? Font.DemiBold : Font.Medium
+                }
+
+                MouseArea {
+                  id: tabMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.switchTab(tabPill.modelData.tabIndex)
                 }
               }
             }
           }
+        }
 
-          Text {
-            text: root.filteredApps.length.toString()
-            color: Theme.textDim
-            font.pixelSize: Theme.fontSizeSmall
-          }
+        Item {
+          Layout.fillWidth: true
+        }
+
+        Text {
+          text: "Tab to switch"
+          color: Theme.textDim
+          font.pixelSize: Theme.fontSizeSmall - 1
         }
       }
 
-      ListView {
-        id: appList
+      // Apps tab
+      ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        clip: true
-        spacing: 4
-        currentIndex: 0
-        highlightFollowsCurrentItem: true
-        boundsBehavior: Flickable.StopAtBounds
-        model: root.filteredApps
+        visible: root.activeTab === 0
+        spacing: 10
 
-        delegate: Rectangle {
-          id: appRow
-          required property var modelData
-          required property int index
-
-          readonly property bool selected: appList.currentIndex === index
-          readonly property bool isPower: Boolean(modelData.isPowerAction)
-          readonly property string iconSource: (!isPower && modelData.icon)
-            ? Quickshell.iconPath(modelData.icon, true)
-            : ""
-          readonly property string subtitle: isPower
-            ? (modelData.subtitle || "")
-            : (modelData.genericName || modelData.comment || "")
-
-          width: appList.width
-          height: 44
+        Rectangle {
+          Layout.fillWidth: true
+          Layout.preferredHeight: 40
           radius: Theme.radius
-          color: {
-            if (selected) return Theme.surfaceHover;
-            if (rowMouse.containsMouse) return Theme.surface;
-            return "transparent";
-          }
+          color: Theme.surface
+          border.width: 1
+          border.color: searchInput.activeFocus ? Theme.accent : Theme.border
 
-          Rectangle {
-            visible: appRow.selected
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: 3
-            height: 22
-            radius: 2
-            color: appRow.isPower ? appRow.modelData.accent : Theme.accent
+          Behavior on border.color {
+            ColorAnimation {
+              duration: 120
+            }
           }
 
           RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 12
             anchors.rightMargin: 12
-            spacing: 10
+            spacing: 8
 
-            Rectangle {
-              Layout.preferredWidth: 26
-              Layout.preferredHeight: 26
-              Layout.alignment: Qt.AlignVCenter
-              radius: Theme.radius
-              color: appRow.iconSource.length > 0 ? "transparent" : Theme.surface
-
-              PowerIcon {
-                anchors.centerIn: parent
-                width: 18
-                height: 18
-                visible: appRow.isPower
-                iconId: appRow.isPower ? appRow.modelData.powerId : ""
-                strokeColor: appRow.isPower
-                  ? (appRow.selected ? appRow.modelData.accent : Theme.textMuted)
-                  : Theme.textMuted
-              }
-
-              IconImage {
-                anchors.fill: parent
-                visible: !appRow.isPower && appRow.iconSource.length > 0
-                source: appRow.iconSource
-                mipmap: true
-              }
-
-              Text {
-                anchors.centerIn: parent
-                visible: !appRow.isPower && appRow.iconSource.length === 0
-                text: (appRow.modelData.name || "?").charAt(0).toUpperCase()
-                color: Theme.accent
-                font.pixelSize: Theme.fontSizeSmall
-                font.bold: true
-              }
+            Text {
+              text: ">"
+              color: Theme.accent
+              font.pixelSize: Theme.fontSize + 1
+              font.bold: true
             }
 
-            ColumnLayout {
+            Item {
               Layout.fillWidth: true
-              Layout.alignment: Qt.AlignVCenter
-              spacing: 1
+              Layout.fillHeight: true
 
               Text {
-                Layout.fillWidth: true
-                text: appRow.modelData.name || appRow.modelData.id
-                color: Theme.text
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Search apps..."
+                color: Theme.textDim
                 font.pixelSize: Theme.fontSize
-                font.weight: appRow.selected ? Font.DemiBold : Font.Normal
-                elide: Text.ElideRight
-                maximumLineCount: 1
+                visible: searchInput.text.length === 0
               }
 
-              Text {
-                Layout.fillWidth: true
-                visible: appRow.subtitle.length > 0
-                text: appRow.subtitle
-                color: Theme.textMuted
-                font.pixelSize: Theme.fontSizeSmall - 1
-                elide: Text.ElideRight
-                maximumLineCount: 1
+              TextInput {
+                id: searchInput
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                color: Theme.text
+                selectionColor: Theme.accent
+                selectedTextColor: Theme.accentText
+                font.pixelSize: Theme.fontSize
+                clip: true
+
+                onTextChanged: root.query = text
+
+                Keys.onEscapePressed: root.hide()
+                Keys.onDownPressed: root.moveSelection(1)
+                Keys.onUpPressed: root.moveSelection(-1)
+                Keys.onTabPressed: root.switchTab(1)
+                Keys.onBacktabPressed: root.switchTab(1)
+                Keys.onReturnPressed: root.launchSelected()
+                Keys.onEnterPressed: root.launchSelected()
+                Keys.onPressed: event => {
+                  if ((event.modifiers & Qt.ControlModifier) !== 0) {
+                    if (event.key === Qt.Key_J || event.key === Qt.Key_N) {
+                      root.moveSelection(1);
+                      event.accepted = true;
+                    } else if (event.key === Qt.Key_K || event.key === Qt.Key_P) {
+                      root.moveSelection(-1);
+                      event.accepted = true;
+                    }
+                  }
+                }
               }
             }
-          }
 
-          MouseArea {
-            id: rowMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.launch(appRow.modelData)
+            Text {
+              text: root.filteredApps.length.toString()
+              color: Theme.textDim
+              font.pixelSize: Theme.fontSizeSmall
+            }
           }
         }
 
-        Text {
-          anchors.centerIn: parent
-          visible: appList.count === 0
-          text: "No matching apps"
-          color: Theme.textMuted
-          font.pixelSize: Theme.fontSize
-        }
-      }
-
-      Rectangle {
-        Layout.fillWidth: true
-        Layout.preferredHeight: 1
-        color: Theme.border
-      }
-
-      RowLayout {
-        Layout.fillWidth: true
-        spacing: 6
-
-        Repeater {
-          model: root.powerActions
+        ListView {
+          id: appList
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          clip: true
+          spacing: 4
+          currentIndex: 0
+          highlightFollowsCurrentItem: true
+          boundsBehavior: Flickable.StopAtBounds
+          model: root.filteredApps
 
           delegate: Rectangle {
-            id: powerTile
+            id: appRow
             required property var modelData
+            required property int index
 
-            Layout.fillWidth: true
-            Layout.preferredHeight: 34
+            readonly property bool selected: appList.currentIndex === index
+            readonly property string iconSource: modelData.icon
+              ? Quickshell.iconPath(modelData.icon, true)
+              : ""
+            readonly property string subtitle: modelData.genericName || modelData.comment || ""
+
+            width: appList.width
+            height: 44
             radius: Theme.radius
-            color: powerMouse.containsMouse ? Theme.surfaceHover : Theme.surface
-            border.width: 1
-            border.color: powerMouse.containsMouse ? modelData.accent : Theme.border
-
-            Behavior on color {
-              ColorAnimation {
-                duration: 120
-              }
+            color: {
+              if (selected) return Theme.surfaceHover;
+              if (rowMouse.containsMouse) return Theme.surface;
+              return "transparent";
             }
 
-            Behavior on border.color {
-              ColorAnimation {
-                duration: 120
-              }
+            Rectangle {
+              visible: appRow.selected
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              width: 3
+              height: 22
+              radius: 2
+              color: Theme.accent
             }
 
-            Row {
-              anchors.centerIn: parent
-              spacing: 6
+            RowLayout {
+              anchors.fill: parent
+              anchors.leftMargin: 12
+              anchors.rightMargin: 12
+              spacing: 10
 
-              PowerIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 15
-                height: 15
-                iconId: powerTile.modelData.powerId
-                strokeColor: powerMouse.containsMouse ? powerTile.modelData.accent : Theme.textMuted
+              Rectangle {
+                Layout.preferredWidth: 26
+                Layout.preferredHeight: 26
+                Layout.alignment: Qt.AlignVCenter
+                radius: Theme.radius
+                color: appRow.iconSource.length > 0 ? "transparent" : Theme.surface
+
+                IconImage {
+                  anchors.fill: parent
+                  visible: appRow.iconSource.length > 0
+                  source: appRow.iconSource
+                  mipmap: true
+                }
+
+                Text {
+                  anchors.centerIn: parent
+                  visible: appRow.iconSource.length === 0
+                  text: (appRow.modelData.name || "?").charAt(0).toUpperCase()
+                  color: Theme.accent
+                  font.pixelSize: Theme.fontSizeSmall
+                  font.bold: true
+                }
               }
 
-              Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: powerTile.modelData.name
-                color: powerMouse.containsMouse ? Theme.text : Theme.textMuted
-                font.pixelSize: Theme.fontSizeSmall
-                font.weight: Font.Medium
+              ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 1
+
+                Text {
+                  Layout.fillWidth: true
+                  text: appRow.modelData.name || appRow.modelData.id
+                  color: Theme.text
+                  font.pixelSize: Theme.fontSize
+                  font.weight: appRow.selected ? Font.DemiBold : Font.Normal
+                  elide: Text.ElideRight
+                  maximumLineCount: 1
+                }
+
+                Text {
+                  Layout.fillWidth: true
+                  visible: appRow.subtitle.length > 0
+                  text: appRow.subtitle
+                  color: Theme.textMuted
+                  font.pixelSize: Theme.fontSizeSmall - 1
+                  elide: Text.ElideRight
+                  maximumLineCount: 1
+                }
               }
             }
 
             MouseArea {
-              id: powerMouse
+              id: rowMouse
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onClicked: root.runPowerAction(powerTile.modelData.powerId)
+              onClicked: root.launch(appRow.modelData)
+            }
+          }
+
+          Text {
+            anchors.centerIn: parent
+            visible: appList.count === 0
+            text: "No matching apps"
+            color: Theme.textMuted
+            font.pixelSize: Theme.fontSize
+          }
+        }
+      }
+
+      // Power tab
+      Item {
+        id: powerKeyTrap
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        visible: root.activeTab === 1
+
+        Keys.onEscapePressed: root.hide()
+        Keys.onTabPressed: root.switchTab(0)
+        Keys.onBacktabPressed: root.switchTab(0)
+        Keys.onDownPressed: root.movePowerSelection(1)
+        Keys.onUpPressed: root.movePowerSelection(-1)
+        Keys.onReturnPressed: root.runSelectedPower()
+        Keys.onEnterPressed: root.runSelectedPower()
+        Keys.onSpacePressed: root.runSelectedPower()
+        Keys.onPressed: event => {
+          if ((event.modifiers & Qt.ControlModifier) !== 0) {
+            if (event.key === Qt.Key_J || event.key === Qt.Key_N) {
+              root.movePowerSelection(1);
+              event.accepted = true;
+            } else if (event.key === Qt.Key_K || event.key === Qt.Key_P) {
+              root.movePowerSelection(-1);
+              event.accepted = true;
+            }
+            return;
+          }
+          if (event.key === Qt.Key_H) {
+            root.runPowerAction("reload");
+            event.accepted = true;
+          } else if (event.key === Qt.Key_L) {
+            root.runPowerAction("logout");
+            event.accepted = true;
+          } else if (event.key === Qt.Key_S) {
+            root.runPowerAction("suspend");
+            event.accepted = true;
+          } else if (event.key === Qt.Key_R) {
+            root.runPowerAction("reboot");
+            event.accepted = true;
+          } else if (event.key === Qt.Key_P) {
+            root.runPowerAction("shutdown");
+            event.accepted = true;
+          }
+        }
+
+        ColumnLayout {
+          anchors.fill: parent
+          spacing: 8
+
+          Repeater {
+            model: root.powerActions
+
+            delegate: Rectangle {
+              id: powerRow
+              required property var modelData
+              required property int index
+
+              readonly property bool selected: root.powerIndex === index || powerMouse.containsMouse
+
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              radius: Theme.radius
+              color: selected ? Theme.surfaceHover : Theme.surface
+              border.width: 1
+              border.color: selected ? modelData.accent : Theme.border
+
+              Behavior on color {
+                ColorAnimation {
+                  duration: 120
+                }
+              }
+
+              Behavior on border.color {
+                ColorAnimation {
+                  duration: 120
+                }
+              }
+
+              Rectangle {
+                visible: powerRow.selected
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 3
+                height: 28
+                radius: 2
+                color: powerRow.modelData.accent
+              }
+
+              RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                anchors.rightMargin: 14
+                spacing: 12
+
+                Rectangle {
+                  Layout.preferredWidth: 34
+                  Layout.preferredHeight: 34
+                  Layout.alignment: Qt.AlignVCenter
+                  radius: Theme.radius
+                  color: Theme.bg
+
+                  PowerIcon {
+                    anchors.centerIn: parent
+                    width: 20
+                    height: 20
+                    iconId: powerRow.modelData.id
+                    strokeColor: powerRow.selected ? powerRow.modelData.accent : Theme.textMuted
+                  }
+                }
+
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  Layout.alignment: Qt.AlignVCenter
+                  spacing: 2
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: powerRow.modelData.name
+                    color: powerRow.selected ? Theme.text : Theme.textMuted
+                    font.pixelSize: Theme.fontSize
+                    font.weight: powerRow.selected ? Font.DemiBold : Font.Medium
+                  }
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: powerRow.modelData.subtitle
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall - 1
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                  }
+                }
+
+                Rectangle {
+                  Layout.preferredWidth: 24
+                  Layout.preferredHeight: 22
+                  Layout.alignment: Qt.AlignVCenter
+                  radius: 4
+                  color: Theme.bg
+                  border.width: 1
+                  border.color: powerRow.selected ? powerRow.modelData.accent : Theme.border
+
+                  Text {
+                    anchors.centerIn: parent
+                    text: powerRow.modelData.key
+                    color: powerRow.selected ? powerRow.modelData.accent : Theme.textDim
+                    font.pixelSize: Theme.fontSizeSmall - 1
+                    font.weight: Font.Bold
+                  }
+                }
+              }
+
+              MouseArea {
+                id: powerMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onEntered: root.powerIndex = powerRow.index
+                onClicked: root.runPowerAction(powerRow.modelData.id)
+              }
             }
           }
         }

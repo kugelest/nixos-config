@@ -18,7 +18,15 @@ ShellRoot {
     }
 
     function open(): void {
-      launcher.show();
+      launcher.show(0);
+    }
+
+    function togglePower(): void {
+      launcher.togglePower();
+    }
+
+    function openPower(): void {
+      launcher.show(1);
     }
 
     function close(): void {
