@@ -6,6 +6,10 @@ ShellRoot {
     id: launcher
   }
 
+  Notifications {
+    id: notifications
+  }
+
   IpcHandler {
     target: "launcher"
 
@@ -19,6 +23,18 @@ ShellRoot {
 
     function close(): void {
       launcher.hide();
+    }
+  }
+
+  IpcHandler {
+    target: "notifications"
+
+    function dismissAll(): void {
+      notifications.dismissAll();
+    }
+
+    function toggleDnd(): void {
+      notifications.toggleDnd();
     }
   }
 

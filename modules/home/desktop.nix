@@ -26,6 +26,7 @@ in
     wev
     brightnessctl
     playerctl
+    libnotify
   ];
 
   home.file = {
