@@ -10,44 +10,49 @@ PanelWindow {
 
   property bool shown: false
   property int activeTab: 0 // 0 = Apps, 1 = Themes, 2 = Power
-  property int themeIndex: 0
-  property int powerIndex: 0
   property string query: ""
+
+  readonly property color tabAccent: root.activeTab === 2 ? Theme.danger : Theme.accent
+  readonly property string searchPlaceholder: {
+    if (root.activeTab === 1) return "Search themes...";
+    if (root.activeTab === 2) return "Search power actions...";
+    return "Search apps...";
+  }
+  readonly property int activeResultCount: {
+    if (root.activeTab === 1) return root.filteredThemes.length;
+    if (root.activeTab === 2) return root.filteredPowerActions.length;
+    return root.filteredApps.length;
+  }
 
   readonly property var powerActions: [
     {
       id: "reload",
       name: "Reload",
       subtitle: "Reload Hyprland, Kitty & restart Quickshell",
-      key: "H",
       accent: Theme.success
     },
     {
       id: "logout",
       name: "Logout",
       subtitle: "Exit Hyprland session",
-      key: "L",
       accent: Theme.accent
     },
     {
       id: "suspend",
       name: "Suspend",
       subtitle: "Put system to sleep",
-      key: "S",
       accent: Theme.warning
     },
     {
       id: "reboot",
       name: "Reboot",
       subtitle: "Restart the computer",
-      key: "R",
       accent: Theme.warning
     },
     {
       id: "shutdown",
       name: "Shutdown",
       subtitle: "Power off the computer",
-      key: "P",
       accent: Theme.danger
     }
   ]
@@ -129,33 +134,40 @@ PanelWindow {
   }
 
   function currentThemeListIndex() {
-    for (let i = 0; i < Theme.themes.length; i++) {
-      if (Theme.themes[i].id === Theme.currentId) return i;
+    const themes = root.filteredThemes;
+    for (let i = 0; i < themes.length; i++) {
+      if (themes[i].id === Theme.currentId) return i;
     }
     return 0;
   }
 
-  function focusActiveTab() {
-    if (root.activeTab === 0) {
-      Qt.callLater(() => searchInput.forceActiveFocus());
-    } else if (root.activeTab === 1) {
-      Qt.callLater(() => themeKeyTrap.forceActiveFocus());
-    } else {
-      Qt.callLater(() => powerKeyTrap.forceActiveFocus());
-    }
+  function focusSearch() {
+    Qt.callLater(() => searchInput.forceActiveFocus());
+  }
+
+  function resetSelections() {
+    appList.currentIndex = 0;
+    const themeIdx = root.currentThemeListIndex();
+    themeList.currentIndex = themeIdx;
+    powerList.currentIndex = 0;
+    Qt.callLater(() => {
+      if (root.activeTab === 0) {
+        appList.positionViewAtBeginning();
+      } else if (root.activeTab === 1) {
+        themeList.positionViewAtIndex(themeList.currentIndex, ListView.Contain);
+      } else if (root.activeTab === 2) {
+        powerList.positionViewAtBeginning();
+      }
+    });
   }
 
   function switchTab(tab) {
     root.activeTab = ((tab % 3) + 3) % 3;
-    if (root.activeTab === 1) {
-      root.themeIndex = root.currentThemeListIndex();
-      themeList.currentIndex = root.themeIndex;
-      themeList.positionViewAtIndex(root.themeIndex, ListView.Contain);
-    } else if (root.activeTab === 2) {
-      root.powerIndex = 0;
-    }
+    root.query = "";
+    searchInput.text = "";
+    root.resetSelections();
     if (root.shown) {
-      root.focusActiveTab();
+      root.focusSearch();
     }
   }
 
@@ -177,13 +189,10 @@ PanelWindow {
     }
     root.query = "";
     searchInput.text = "";
-    appList.currentIndex = 0;
-    root.themeIndex = root.currentThemeListIndex();
-    themeList.currentIndex = root.themeIndex;
-    root.powerIndex = 0;
     root.activeTab = targetTab;
     root.shown = true;
-    root.focusActiveTab();
+    root.resetSelections();
+    root.focusSearch();
   }
 
   function hide() {
@@ -214,32 +223,38 @@ PanelWindow {
   }
 
   function moveSelection(delta) {
-    const count = root.filteredApps.length;
+    let list = appList;
+    let count = root.filteredApps.length;
+    if (root.activeTab === 1) {
+      list = themeList;
+      count = root.filteredThemes.length;
+    } else if (root.activeTab === 2) {
+      list = powerList;
+      count = root.filteredPowerActions.length;
+    }
     if (count === 0) return;
-    let next = appList.currentIndex + delta;
+    let next = list.currentIndex + delta;
     if (next < 0) next = count - 1;
     if (next >= count) next = 0;
-    appList.currentIndex = next;
-    appList.positionViewAtIndex(next, ListView.Contain);
+    list.currentIndex = next;
+    list.positionViewAtIndex(next, ListView.Contain);
   }
 
-  function moveThemeSelection(delta) {
-    const count = Theme.themes.length;
-    if (count === 0) return;
-    root.themeIndex = (root.themeIndex + delta + count) % count;
-    themeList.currentIndex = root.themeIndex;
-    themeList.positionViewAtIndex(root.themeIndex, ListView.Contain);
-  }
-
-  function applySelectedTheme() {
-    if (root.themeIndex >= 0 && root.themeIndex < Theme.themes.length) {
-      Theme.setTheme(Theme.themes[root.themeIndex].id);
+  function activateSelected() {
+    if (root.activeTab === 0) {
+      root.launchSelected();
+    } else if (root.activeTab === 1) {
+      root.applySelectedTheme();
+    } else if (root.activeTab === 2) {
+      root.runSelectedPower();
     }
   }
 
-  function movePowerSelection(delta) {
-    const count = root.powerActions.length;
-    root.powerIndex = (root.powerIndex + delta + count) % count;
+  function applySelectedTheme() {
+    const themes = root.filteredThemes;
+    if (themes.length === 0) return;
+    const idx = Math.max(0, Math.min(themeList.currentIndex, themes.length - 1));
+    Theme.setTheme(themes[idx].id);
   }
 
   function runPowerAction(actionId) {
@@ -262,9 +277,10 @@ PanelWindow {
   }
 
   function runSelectedPower() {
-    if (root.powerIndex >= 0 && root.powerIndex < root.powerActions.length) {
-      root.runPowerAction(root.powerActions[root.powerIndex].id);
-    }
+    const actions = root.filteredPowerActions;
+    if (actions.length === 0) return;
+    const idx = Math.max(0, Math.min(powerList.currentIndex, actions.length - 1));
+    root.runPowerAction(actions[idx].id);
   }
 
   function launch(entry) {
@@ -349,8 +365,108 @@ PanelWindow {
     return result;
   }
 
+  readonly property var filteredThemes: {
+    const q = root.query.trim().toLowerCase();
+    const all = Theme.themes;
+    if (q.length === 0) return all;
+
+    const scored = [];
+    for (let i = 0; i < all.length; i++) {
+      const theme = all[i];
+      const name = (theme.name || "").toLowerCase();
+      const id = (theme.id || "").toLowerCase();
+      const tagline = (theme.tagline || "").toLowerCase();
+
+      let rank = -1;
+      if (name.startsWith(q) || id.startsWith(q)) {
+        rank = 0;
+      } else if (name.indexOf(q) !== -1 || id.indexOf(q) !== -1) {
+        rank = 1;
+      } else if (tagline.indexOf(q) !== -1) {
+        rank = 2;
+      }
+
+      if (rank !== -1) {
+        scored.push({ theme: theme, rank: rank, order: i });
+      }
+    }
+
+    scored.sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      return a.order - b.order;
+    });
+
+    const result = [];
+    for (let i = 0; i < scored.length; i++) {
+      result.push(scored[i].theme);
+    }
+    return result;
+  }
+
+  readonly property var filteredPowerActions: {
+    const q = root.query.trim().toLowerCase();
+    const all = root.powerActions;
+    if (q.length === 0) return all;
+
+    const scored = [];
+    for (let i = 0; i < all.length; i++) {
+      const action = all[i];
+      const name = (action.name || "").toLowerCase();
+      const id = (action.id || "").toLowerCase();
+      const subtitle = (action.subtitle || "").toLowerCase();
+
+      let rank = -1;
+      if (name.startsWith(q) || id.startsWith(q)) {
+        rank = 0;
+      } else if (name.indexOf(q) !== -1 || id.indexOf(q) !== -1) {
+        rank = 1;
+      } else if (subtitle.indexOf(q) !== -1) {
+        rank = 2;
+      }
+
+      if (rank !== -1) {
+        scored.push({ action: action, rank: rank, order: i });
+      }
+    }
+
+    scored.sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      return a.order - b.order;
+    });
+
+    const result = [];
+    for (let i = 0; i < scored.length; i++) {
+      result.push(scored[i].action);
+    }
+    return result;
+  }
+
   onFilteredAppsChanged: {
+    if (!appList) return;
     appList.currentIndex = 0;
+    appList.positionViewAtBeginning();
+  }
+
+  onFilteredThemesChanged: {
+    if (!themeList) return;
+    if (root.query.trim().length === 0) {
+      const idx = root.currentThemeListIndex();
+      themeList.currentIndex = idx;
+      Qt.callLater(() => {
+        if (root.query.trim().length === 0) {
+          themeList.positionViewAtIndex(themeList.currentIndex, ListView.Contain);
+        }
+      });
+    } else {
+      themeList.currentIndex = 0;
+      themeList.positionViewAtBeginning();
+    }
+  }
+
+  onFilteredPowerActionsChanged: {
+    if (!powerList) return;
+    powerList.currentIndex = 0;
+    powerList.positionViewAtBeginning();
   }
 
   visible: root.shown
@@ -388,6 +504,7 @@ PanelWindow {
     // Swallow clicks inside the card so they don't hit the backdrop MouseArea
     MouseArea {
       anchors.fill: parent
+      onClicked: searchInput.forceActiveFocus()
     }
 
     ColumnLayout {
@@ -472,541 +589,468 @@ PanelWindow {
         }
       }
 
+      // Shared search bar
+      Rectangle {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 40
+        radius: Theme.radius
+        color: Theme.surface
+        border.width: 1
+        border.color: searchInput.activeFocus ? root.tabAccent : Theme.border
+
+        Behavior on border.color {
+          ColorAnimation {
+            duration: 120
+          }
+        }
+
+        RowLayout {
+          anchors.fill: parent
+          anchors.leftMargin: 12
+          anchors.rightMargin: 12
+          spacing: 8
+
+          Text {
+            text: ">"
+            color: root.tabAccent
+            font.pixelSize: Theme.fontSize + 1
+            font.bold: true
+          }
+
+          Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.searchPlaceholder
+              color: Theme.textDim
+              font.pixelSize: Theme.fontSize
+              visible: searchInput.text.length === 0
+            }
+
+            TextInput {
+              id: searchInput
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              color: Theme.text
+              selectionColor: root.tabAccent
+              selectedTextColor: Theme.accentText
+              font.pixelSize: Theme.fontSize
+              clip: true
+
+              onTextChanged: root.query = text
+
+              Keys.onEscapePressed: root.hide()
+              Keys.onDownPressed: root.moveSelection(1)
+              Keys.onUpPressed: root.moveSelection(-1)
+              Keys.onTabPressed: root.cycleTab(1)
+              Keys.onBacktabPressed: root.cycleTab(-1)
+              Keys.onReturnPressed: root.activateSelected()
+              Keys.onEnterPressed: root.activateSelected()
+              Keys.onPressed: event => {
+                if ((event.modifiers & Qt.ControlModifier) !== 0) {
+                  if (event.key === Qt.Key_J || event.key === Qt.Key_N) {
+                    root.moveSelection(1);
+                    event.accepted = true;
+                  } else if (event.key === Qt.Key_K || event.key === Qt.Key_P) {
+                    root.moveSelection(-1);
+                    event.accepted = true;
+                  }
+                }
+              }
+            }
+          }
+
+          Text {
+            text: root.activeResultCount.toString()
+            color: Theme.textDim
+            font.pixelSize: Theme.fontSizeSmall
+          }
+        }
+      }
+
       // Tab 0: Apps
-      ColumnLayout {
+      ListView {
+        id: appList
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: root.activeTab === 0
-        spacing: 10
+        clip: true
+        spacing: 4
+        currentIndex: 0
+        highlightFollowsCurrentItem: true
+        boundsBehavior: Flickable.StopAtBounds
+        model: root.filteredApps
 
-        Rectangle {
-          Layout.fillWidth: true
-          Layout.preferredHeight: 40
+        delegate: Rectangle {
+          id: appRow
+          required property var modelData
+          required property int index
+
+          readonly property bool selected: appList.currentIndex === index
+          readonly property string iconSource: modelData.icon
+            ? Quickshell.iconPath(modelData.icon, true)
+            : ""
+          readonly property string subtitle: modelData.genericName || modelData.comment || ""
+
+          width: appList.width
+          height: 44
           radius: Theme.radius
-          color: Theme.surface
-          border.width: 1
-          border.color: searchInput.activeFocus ? Theme.accent : Theme.border
+          color: {
+            if (selected) return Theme.surfaceHover;
+            if (rowMouse.containsMouse) return Theme.surface;
+            return "transparent";
+          }
 
-          Behavior on border.color {
-            ColorAnimation {
-              duration: 120
-            }
+          Rectangle {
+            visible: appRow.selected
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: 22
+            radius: Math.min(2, Theme.radius)
+            color: Theme.accent
           }
 
           RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 12
             anchors.rightMargin: 12
-            spacing: 8
+            spacing: 10
 
-            Text {
-              text: ">"
-              color: Theme.accent
-              font.pixelSize: Theme.fontSize + 1
-              font.bold: true
-            }
+            Rectangle {
+              Layout.preferredWidth: 26
+              Layout.preferredHeight: 26
+              Layout.alignment: Qt.AlignVCenter
+              radius: Theme.radius
+              color: appRow.iconSource.length > 0 ? "transparent" : Theme.surface
 
-            Item {
-              Layout.fillWidth: true
-              Layout.fillHeight: true
+              IconImage {
+                anchors.fill: parent
+                visible: appRow.iconSource.length > 0
+                source: appRow.iconSource
+                mipmap: true
+              }
 
               Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Search apps..."
-                color: Theme.textDim
-                font.pixelSize: Theme.fontSize
-                visible: searchInput.text.length === 0
+                anchors.centerIn: parent
+                visible: appRow.iconSource.length === 0
+                text: (appRow.modelData.name || "?").charAt(0).toUpperCase()
+                color: Theme.accent
+                font.pixelSize: Theme.fontSizeSmall
+                font.bold: true
               }
+            }
 
-              TextInput {
-                id: searchInput
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
+            ColumnLayout {
+              Layout.fillWidth: true
+              Layout.alignment: Qt.AlignVCenter
+              spacing: 1
+
+              Text {
+                Layout.fillWidth: true
+                text: appRow.modelData.name || appRow.modelData.id
                 color: Theme.text
-                selectionColor: Theme.accent
-                selectedTextColor: Theme.accentText
                 font.pixelSize: Theme.fontSize
-                clip: true
+                font.weight: appRow.selected ? Font.DemiBold : Font.Normal
+                elide: Text.ElideRight
+                maximumLineCount: 1
+              }
 
-                onTextChanged: root.query = text
-
-                Keys.onEscapePressed: root.hide()
-                Keys.onDownPressed: root.moveSelection(1)
-                Keys.onUpPressed: root.moveSelection(-1)
-                Keys.onTabPressed: root.cycleTab(1)
-                Keys.onBacktabPressed: root.cycleTab(-1)
-                Keys.onReturnPressed: root.launchSelected()
-                Keys.onEnterPressed: root.launchSelected()
-                Keys.onPressed: event => {
-                  if ((event.modifiers & Qt.ControlModifier) !== 0) {
-                    if (event.key === Qt.Key_J || event.key === Qt.Key_N) {
-                      root.moveSelection(1);
-                      event.accepted = true;
-                    } else if (event.key === Qt.Key_K || event.key === Qt.Key_P) {
-                      root.moveSelection(-1);
-                      event.accepted = true;
-                    }
-                  }
-                }
+              Text {
+                Layout.fillWidth: true
+                visible: appRow.subtitle.length > 0
+                text: appRow.subtitle
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSizeSmall - 1
+                elide: Text.ElideRight
+                maximumLineCount: 1
               }
             }
+          }
 
-            Text {
-              text: root.filteredApps.length.toString()
-              color: Theme.textDim
-              font.pixelSize: Theme.fontSizeSmall
-            }
+          MouseArea {
+            id: rowMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.launch(appRow.modelData)
           }
         }
 
-        ListView {
-          id: appList
-          Layout.fillWidth: true
-          Layout.fillHeight: true
-          clip: true
-          spacing: 4
-          currentIndex: 0
-          highlightFollowsCurrentItem: true
-          boundsBehavior: Flickable.StopAtBounds
-          model: root.filteredApps
-
-          delegate: Rectangle {
-            id: appRow
-            required property var modelData
-            required property int index
-
-            readonly property bool selected: appList.currentIndex === index
-            readonly property string iconSource: modelData.icon
-              ? Quickshell.iconPath(modelData.icon, true)
-              : ""
-            readonly property string subtitle: modelData.genericName || modelData.comment || ""
-
-            width: appList.width
-            height: 44
-            radius: Theme.radius
-            color: {
-              if (selected) return Theme.surfaceHover;
-              if (rowMouse.containsMouse) return Theme.surface;
-              return "transparent";
-            }
-
-            Rectangle {
-              visible: appRow.selected
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              width: 3
-              height: 22
-              radius: Math.min(2, Theme.radius)
-              color: Theme.accent
-            }
-
-            RowLayout {
-              anchors.fill: parent
-              anchors.leftMargin: 12
-              anchors.rightMargin: 12
-              spacing: 10
-
-              Rectangle {
-                Layout.preferredWidth: 26
-                Layout.preferredHeight: 26
-                Layout.alignment: Qt.AlignVCenter
-                radius: Theme.radius
-                color: appRow.iconSource.length > 0 ? "transparent" : Theme.surface
-
-                IconImage {
-                  anchors.fill: parent
-                  visible: appRow.iconSource.length > 0
-                  source: appRow.iconSource
-                  mipmap: true
-                }
-
-                Text {
-                  anchors.centerIn: parent
-                  visible: appRow.iconSource.length === 0
-                  text: (appRow.modelData.name || "?").charAt(0).toUpperCase()
-                  color: Theme.accent
-                  font.pixelSize: Theme.fontSizeSmall
-                  font.bold: true
-                }
-              }
-
-              ColumnLayout {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-                spacing: 1
-
-                Text {
-                  Layout.fillWidth: true
-                  text: appRow.modelData.name || appRow.modelData.id
-                  color: Theme.text
-                  font.pixelSize: Theme.fontSize
-                  font.weight: appRow.selected ? Font.DemiBold : Font.Normal
-                  elide: Text.ElideRight
-                  maximumLineCount: 1
-                }
-
-                Text {
-                  Layout.fillWidth: true
-                  visible: appRow.subtitle.length > 0
-                  text: appRow.subtitle
-                  color: Theme.textMuted
-                  font.pixelSize: Theme.fontSizeSmall - 1
-                  elide: Text.ElideRight
-                  maximumLineCount: 1
-                }
-              }
-            }
-
-            MouseArea {
-              id: rowMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.launch(appRow.modelData)
-            }
-          }
-
-          Text {
-            anchors.centerIn: parent
-            visible: appList.count === 0
-            text: "No matching apps"
-            color: Theme.textMuted
-            font.pixelSize: Theme.fontSize
-          }
+        Text {
+          anchors.centerIn: parent
+          visible: appList.count === 0
+          text: "No matching apps"
+          color: Theme.textMuted
+          font.pixelSize: Theme.fontSize
         }
       }
 
       // Tab 1: Themes
-      Item {
-        id: themeKeyTrap
+      ListView {
+        id: themeList
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: root.activeTab === 1
+        clip: true
+        spacing: 6
+        currentIndex: 0
+        highlightFollowsCurrentItem: true
+        boundsBehavior: Flickable.StopAtBounds
+        model: root.filteredThemes
 
-        Keys.onEscapePressed: root.hide()
-        Keys.onTabPressed: root.cycleTab(1)
-        Keys.onBacktabPressed: root.cycleTab(-1)
-        Keys.onDownPressed: root.moveThemeSelection(1)
-        Keys.onUpPressed: root.moveThemeSelection(-1)
-        Keys.onReturnPressed: root.applySelectedTheme()
-        Keys.onEnterPressed: root.applySelectedTheme()
-        Keys.onSpacePressed: root.applySelectedTheme()
-        Keys.onPressed: event => {
-          if (event.key === Qt.Key_J || ((event.modifiers & Qt.ControlModifier) !== 0 && event.key === Qt.Key_N)) {
-            root.moveThemeSelection(1);
-            event.accepted = true;
-          } else if (event.key === Qt.Key_K || ((event.modifiers & Qt.ControlModifier) !== 0 && event.key === Qt.Key_P)) {
-            root.moveThemeSelection(-1);
-            event.accepted = true;
+        delegate: Rectangle {
+          id: themeRow
+          required property var modelData
+          required property int index
+
+          readonly property bool isActive: Theme.currentId === modelData.id
+          readonly property bool selected: themeList.currentIndex === index
+
+          width: themeList.width
+          height: 54
+          radius: Theme.radius
+          color: {
+            if (selected) return Theme.surfaceHover;
+            if (themeMouse.containsMouse || isActive) return Theme.surface;
+            return "transparent";
           }
-        }
+          border.width: isActive ? 1 : 0
+          border.color: Theme.accent
 
-        ListView {
-          id: themeList
-          anchors.fill: parent
-          clip: true
-          spacing: 6
-          currentIndex: root.themeIndex
-          highlightFollowsCurrentItem: true
-          boundsBehavior: Flickable.StopAtBounds
-          model: Theme.themes
-
-          delegate: Rectangle {
-            id: themeRow
-            required property var modelData
-            required property int index
-
-            readonly property bool isActive: Theme.currentId === modelData.id
-            readonly property bool selected: root.themeIndex === index || themeMouse.containsMouse
-
-            width: themeList.width
-            height: 54
-            radius: Theme.radius
-            color: {
-              if (selected) return Theme.surfaceHover;
-              if (isActive) return Theme.surface;
-              return "transparent";
+          Behavior on color {
+            ColorAnimation {
+              duration: 120
             }
-            border.width: isActive || selected ? 1 : 0
-            border.color: isActive ? Theme.accent : Theme.border
+          }
 
-            Behavior on color {
-              ColorAnimation {
-                duration: 120
+          Rectangle {
+            visible: themeRow.selected || themeRow.isActive
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: 26
+            radius: Math.min(2, Theme.radius)
+            color: themeRow.modelData.accent
+          }
+
+          RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 14
+            anchors.rightMargin: 12
+            spacing: 12
+
+            // Mini palette preview card
+            Rectangle {
+              Layout.preferredWidth: 74
+              Layout.preferredHeight: 34
+              Layout.alignment: Qt.AlignVCenter
+              radius: Math.min(6, themeRow.modelData.radius)
+              color: themeRow.modelData.kittyBg
+              border.width: 1
+              border.color: themeRow.modelData.border
+
+              Row {
+                anchors.centerIn: parent
+                spacing: 4
+
+                Repeater {
+                  model: [
+                    themeRow.modelData.surface,
+                    themeRow.modelData.accent,
+                    themeRow.modelData.success,
+                    themeRow.modelData.warning,
+                    themeRow.modelData.danger
+                  ]
+
+                  delegate: Rectangle {
+                    required property color modelData
+                    width: 10
+                    height: 18
+                    radius: Math.min(3, themeRow.modelData.radius)
+                    color: modelData
+                  }
+                }
+              }
+            }
+
+            ColumnLayout {
+              Layout.fillWidth: true
+              Layout.alignment: Qt.AlignVCenter
+              spacing: 2
+
+              Text {
+                Layout.fillWidth: true
+                text: themeRow.modelData.name
+                color: Theme.text
+                font.pixelSize: Theme.fontSize
+                font.weight: (themeRow.isActive || themeRow.selected) ? Font.DemiBold : Font.Normal
+                elide: Text.ElideRight
+                maximumLineCount: 1
+              }
+
+              Text {
+                Layout.fillWidth: true
+                text: themeRow.modelData.tagline
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSizeSmall - 1
+                elide: Text.ElideRight
+                maximumLineCount: 1
               }
             }
 
             Rectangle {
-              visible: themeRow.selected || themeRow.isActive
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              width: 3
-              height: 26
-              radius: Math.min(2, Theme.radius)
-              color: themeRow.modelData.accent
-            }
+              visible: themeRow.isActive
+              Layout.preferredWidth: activeLabel.implicitWidth + 14
+              Layout.preferredHeight: 22
+              Layout.alignment: Qt.AlignVCenter
+              radius: Math.max(0, Theme.radius - 2)
+              color: Theme.accent
 
-            RowLayout {
-              anchors.fill: parent
-              anchors.leftMargin: 14
-              anchors.rightMargin: 12
-              spacing: 12
-
-              // Mini palette preview card
-              Rectangle {
-                Layout.preferredWidth: 74
-                Layout.preferredHeight: 34
-                Layout.alignment: Qt.AlignVCenter
-                radius: Math.min(6, themeRow.modelData.radius)
-                color: themeRow.modelData.kittyBg
-                border.width: 1
-                border.color: themeRow.modelData.border
-
-                Row {
-                  anchors.centerIn: parent
-                  spacing: 4
-
-                  Repeater {
-                    model: [
-                      themeRow.modelData.surface,
-                      themeRow.modelData.accent,
-                      themeRow.modelData.success,
-                      themeRow.modelData.warning,
-                      themeRow.modelData.danger
-                    ]
-
-                    delegate: Rectangle {
-                      required property color modelData
-                      width: 10
-                      height: 18
-                      radius: Math.min(3, themeRow.modelData.radius)
-                      color: modelData
-                    }
-                  }
-                }
+              Text {
+                id: activeLabel
+                anchors.centerIn: parent
+                text: "Active"
+                color: Theme.accentText
+                font.pixelSize: Theme.fontSizeSmall - 1
+                font.weight: Font.DemiBold
               }
-
-              ColumnLayout {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-                spacing: 2
-
-                Text {
-                  Layout.fillWidth: true
-                  text: themeRow.modelData.name
-                  color: Theme.text
-                  font.pixelSize: Theme.fontSize
-                  font.weight: (themeRow.isActive || themeRow.selected) ? Font.DemiBold : Font.Medium
-                  elide: Text.ElideRight
-                  maximumLineCount: 1
-                }
-
-                Text {
-                  Layout.fillWidth: true
-                  text: themeRow.modelData.tagline
-                  color: Theme.textMuted
-                  font.pixelSize: Theme.fontSizeSmall - 1
-                  elide: Text.ElideRight
-                  maximumLineCount: 1
-                }
-              }
-
-              Rectangle {
-                visible: themeRow.isActive
-                Layout.preferredWidth: activeLabel.implicitWidth + 14
-                Layout.preferredHeight: 22
-                Layout.alignment: Qt.AlignVCenter
-                radius: Math.max(0, Theme.radius - 2)
-                color: Theme.accent
-
-                Text {
-                  id: activeLabel
-                  anchors.centerIn: parent
-                  text: "Active"
-                  color: Theme.accentText
-                  font.pixelSize: Theme.fontSizeSmall - 1
-                  font.weight: Font.DemiBold
-                }
-              }
-            }
-
-            MouseArea {
-              id: themeMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onEntered: {
-                root.themeIndex = themeRow.index;
-                themeList.currentIndex = themeRow.index;
-              }
-              onClicked: Theme.setTheme(themeRow.modelData.id)
             }
           }
+
+          MouseArea {
+            id: themeMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+              themeList.currentIndex = themeRow.index;
+              Theme.setTheme(themeRow.modelData.id);
+              searchInput.forceActiveFocus();
+            }
+          }
+        }
+
+        Text {
+          anchors.centerIn: parent
+          visible: themeList.count === 0
+          text: "No matching themes"
+          color: Theme.textMuted
+          font.pixelSize: Theme.fontSize
         }
       }
 
       // Tab 2: Power
-      Item {
-        id: powerKeyTrap
+      ListView {
+        id: powerList
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: root.activeTab === 2
+        clip: true
+        spacing: 6
+        currentIndex: 0
+        highlightFollowsCurrentItem: true
+        boundsBehavior: Flickable.StopAtBounds
+        model: root.filteredPowerActions
 
-        Keys.onEscapePressed: root.hide()
-        Keys.onTabPressed: root.cycleTab(1)
-        Keys.onBacktabPressed: root.cycleTab(-1)
-        Keys.onDownPressed: root.movePowerSelection(1)
-        Keys.onUpPressed: root.movePowerSelection(-1)
-        Keys.onReturnPressed: root.runSelectedPower()
-        Keys.onEnterPressed: root.runSelectedPower()
-        Keys.onSpacePressed: root.runSelectedPower()
-        Keys.onPressed: event => {
-          if ((event.modifiers & Qt.ControlModifier) !== 0) {
-            if (event.key === Qt.Key_J || event.key === Qt.Key_N) {
-              root.movePowerSelection(1);
-              event.accepted = true;
-            } else if (event.key === Qt.Key_K || event.key === Qt.Key_P) {
-              root.movePowerSelection(-1);
-              event.accepted = true;
-            }
-            return;
+        delegate: Rectangle {
+          id: powerRow
+          required property var modelData
+          required property int index
+
+          readonly property bool selected: powerList.currentIndex === index
+
+          width: powerList.width
+          height: 54
+          radius: Theme.radius
+          color: {
+            if (selected) return Theme.surfaceHover;
+            if (powerMouse.containsMouse) return Theme.surface;
+            return "transparent";
           }
-          if (event.key === Qt.Key_H) {
-            root.runPowerAction("reload");
-            event.accepted = true;
-          } else if (event.key === Qt.Key_L) {
-            root.runPowerAction("logout");
-            event.accepted = true;
-          } else if (event.key === Qt.Key_S) {
-            root.runPowerAction("suspend");
-            event.accepted = true;
-          } else if (event.key === Qt.Key_R) {
-            root.runPowerAction("reboot");
-            event.accepted = true;
-          } else if (event.key === Qt.Key_P) {
-            root.runPowerAction("shutdown");
-            event.accepted = true;
+
+          Behavior on color {
+            ColorAnimation {
+              duration: 120
+            }
+          }
+
+          Rectangle {
+            visible: powerRow.selected
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: 26
+            radius: Math.min(2, Theme.radius)
+            color: powerRow.modelData.accent
+          }
+
+          RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 14
+            anchors.rightMargin: 12
+            spacing: 12
+
+            Rectangle {
+              Layout.preferredWidth: 34
+              Layout.preferredHeight: 34
+              Layout.alignment: Qt.AlignVCenter
+              radius: Theme.radius
+              color: powerRow.selected ? Theme.bg : Theme.surface
+
+              PowerIcon {
+                anchors.centerIn: parent
+                width: 20
+                height: 20
+                iconId: powerRow.modelData.id
+                strokeColor: (powerRow.selected || powerMouse.containsMouse) ? powerRow.modelData.accent : Theme.textMuted
+              }
+            }
+
+            ColumnLayout {
+              Layout.fillWidth: true
+              Layout.alignment: Qt.AlignVCenter
+              spacing: 2
+
+              Text {
+                Layout.fillWidth: true
+                text: powerRow.modelData.name
+                color: Theme.text
+                font.pixelSize: Theme.fontSize
+                font.weight: powerRow.selected ? Font.DemiBold : Font.Normal
+                elide: Text.ElideRight
+                maximumLineCount: 1
+              }
+
+              Text {
+                Layout.fillWidth: true
+                text: powerRow.modelData.subtitle
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSizeSmall - 1
+                elide: Text.ElideRight
+                maximumLineCount: 1
+              }
+            }
+          }
+
+          MouseArea {
+            id: powerMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.runPowerAction(powerRow.modelData.id)
           }
         }
 
-        ColumnLayout {
-          anchors.fill: parent
-          spacing: 8
-
-          Repeater {
-            model: root.powerActions
-
-            delegate: Rectangle {
-              id: powerRow
-              required property var modelData
-              required property int index
-
-              readonly property bool selected: root.powerIndex === index || powerMouse.containsMouse
-
-              Layout.fillWidth: true
-              Layout.fillHeight: true
-              radius: Theme.radius
-              color: selected ? Theme.surfaceHover : Theme.surface
-              border.width: 1
-              border.color: selected ? modelData.accent : Theme.border
-
-              Behavior on color {
-                ColorAnimation {
-                  duration: 120
-                }
-              }
-
-              Behavior on border.color {
-                ColorAnimation {
-                  duration: 120
-                }
-              }
-
-              Rectangle {
-                visible: powerRow.selected
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                width: 3
-                height: 28
-                radius: Math.min(2, Theme.radius)
-                color: powerRow.modelData.accent
-              }
-
-              RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 14
-                spacing: 12
-
-                Rectangle {
-                  Layout.preferredWidth: 34
-                  Layout.preferredHeight: 34
-                  Layout.alignment: Qt.AlignVCenter
-                  radius: Theme.radius
-                  color: Theme.bg
-
-                  PowerIcon {
-                    anchors.centerIn: parent
-                    width: 20
-                    height: 20
-                    iconId: powerRow.modelData.id
-                    strokeColor: powerRow.selected ? powerRow.modelData.accent : Theme.textMuted
-                  }
-                }
-
-                ColumnLayout {
-                  Layout.fillWidth: true
-                  Layout.alignment: Qt.AlignVCenter
-                  spacing: 2
-
-                  Text {
-                    Layout.fillWidth: true
-                    text: powerRow.modelData.name
-                    color: powerRow.selected ? Theme.text : Theme.textMuted
-                    font.pixelSize: Theme.fontSize
-                    font.weight: powerRow.selected ? Font.DemiBold : Font.Medium
-                  }
-
-                  Text {
-                    Layout.fillWidth: true
-                    text: powerRow.modelData.subtitle
-                    color: Theme.textDim
-                    font.pixelSize: Theme.fontSizeSmall - 1
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                  }
-                }
-
-                Rectangle {
-                  Layout.preferredWidth: 24
-                  Layout.preferredHeight: 22
-                  Layout.alignment: Qt.AlignVCenter
-                  radius: Math.min(4, Theme.radius)
-                  color: Theme.bg
-                  border.width: 1
-                  border.color: powerRow.selected ? powerRow.modelData.accent : Theme.border
-
-                  Text {
-                    anchors.centerIn: parent
-                    text: powerRow.modelData.key
-                    color: powerRow.selected ? powerRow.modelData.accent : Theme.textDim
-                    font.pixelSize: Theme.fontSizeSmall - 1
-                    font.weight: Font.Bold
-                  }
-                }
-              }
-
-              MouseArea {
-                id: powerMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onEntered: root.powerIndex = powerRow.index
-                onClicked: root.runPowerAction(powerRow.modelData.id)
-              }
-            }
-          }
+        Text {
+          anchors.centerIn: parent
+          visible: powerList.count === 0
+          text: "No matching power actions"
+          color: Theme.textMuted
+          font.pixelSize: Theme.fontSize
         }
       }
     }
