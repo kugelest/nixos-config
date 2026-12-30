@@ -62,7 +62,7 @@ modules/
 
 | Host | System | Role | GUI | Notes |
 | --- | --- | --- | --- | --- |
-| `nixos` | `x86_64-linux` | Desktop workstation | Yes | Hyprland (Lua config), Ly, Quickshell, Kitty, Firefox, KDE Connect |
+| `nixos` | `x86_64-linux` | Desktop workstation | Yes | Hyprland (Lua config), Ly, Quickshell, Kitty, Firefox |
 | `hp-laptop` | `x86_64-linux` | Laptop | Yes | Same desktop stack as `nixos`; separate hardware config |
 | `server` | `aarch64-linux` | Cloud server (Hetzner ARM) | **No** | Headless QEMU guest, Tailscale SSH only, hosts Kavita privately |
 

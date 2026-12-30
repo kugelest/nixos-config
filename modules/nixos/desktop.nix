@@ -31,7 +31,6 @@
 
   users.users.stefan.extraGroups = [ "networkmanager" ];
   programs.hyprland.enable = true;
-  programs.kdeconnect.enable = true;
   services.displayManager.ly.enable = true;
   services.fwupd.enable = true;
   services.upower.enable = true;
