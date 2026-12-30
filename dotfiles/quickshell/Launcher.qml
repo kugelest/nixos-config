@@ -14,6 +14,14 @@ PanelWindow {
   readonly property var powerActions: [
     {
       isPowerAction: true,
+      powerId: "reload",
+      name: "Reload",
+      subtitle: "Reload Hyprland & restart Quickshell",
+      keywords: ["reload", "restart", "refresh", "hyprland", "quickshell", "shell", "bar", "power"],
+      accent: Theme.success
+    },
+    {
+      isPowerAction: true,
       powerId: "logout",
       name: "Logout",
       subtitle: "Exit Hyprland session",
@@ -64,7 +72,24 @@ PanelWindow {
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
 
-      if (iconId === "shutdown") {
+      if (iconId === "reload") {
+        ctx.beginPath();
+        ctx.arc(14, 14, 8, Math.PI * 1.1, Math.PI * 1.85, false);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(21.1, 6.4);
+        ctx.lineTo(21.1, 10.4);
+        ctx.lineTo(17.3, 10.4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(14, 14, 8, Math.PI * 0.1, Math.PI * 0.85, false);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(6.9, 21.6);
+        ctx.lineTo(6.9, 17.6);
+        ctx.lineTo(10.7, 17.6);
+        ctx.stroke();
+      } else if (iconId === "shutdown") {
         ctx.beginPath();
         ctx.arc(14, 15, 8.5, -Math.PI * 0.25, Math.PI * 1.25, false);
         ctx.stroke();
@@ -147,7 +172,9 @@ PanelWindow {
 
   function runPowerAction(actionId) {
     root.hide();
-    if (actionId === "logout") {
+    if (actionId === "reload") {
+      Quickshell.execDetached(["sh", "-c", "hyprctl reload; qs kill; sleep 0.3; exec quickshell"]);
+    } else if (actionId === "logout") {
       Hyprland.dispatch("hl.dsp.exit()");
     } else if (actionId === "suspend") {
       Quickshell.execDetached(["systemctl", "suspend"]);
@@ -294,7 +321,7 @@ PanelWindow {
   Rectangle {
     id: card
     anchors.centerIn: parent
-    width: Math.min(520, parent.width - 40)
+    width: Math.min(560, parent.width - 40)
     height: Math.min(480, parent.height - 80)
     radius: Theme.radiusLarge
     color: Theme.bgCard
@@ -532,7 +559,7 @@ PanelWindow {
 
       RowLayout {
         Layout.fillWidth: true
-        spacing: 8
+        spacing: 6
 
         Repeater {
           model: root.powerActions
