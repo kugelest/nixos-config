@@ -4,12 +4,6 @@ import Quickshell.Io
 ShellRoot {
   Launcher {
     id: launcher
-    onShownChanged: if (shown) powerMenu.hide()
-  }
-
-  PowerMenu {
-    id: powerMenu
-    onShownChanged: if (shown) launcher.hide()
   }
 
   Notifications {
@@ -33,22 +27,6 @@ ShellRoot {
   }
 
   IpcHandler {
-    target: "powermenu"
-
-    function toggle(): void {
-      powerMenu.toggle();
-    }
-
-    function open(): void {
-      powerMenu.show();
-    }
-
-    function close(): void {
-      powerMenu.hide();
-    }
-  }
-
-  IpcHandler {
     target: "notifications"
 
     function dismissAll(): void {
@@ -67,9 +45,7 @@ ShellRoot {
       required property var modelData
       screen: modelData
       launcherOpen: launcher.shown
-      powerMenuOpen: powerMenu.shown
       onToggleLauncher: launcher.toggle()
-      onTogglePowerMenu: powerMenu.toggle()
     }
   }
 }

@@ -11,6 +11,100 @@ PanelWindow {
   property bool shown: false
   property string query: ""
 
+  readonly property var powerActions: [
+    {
+      isPowerAction: true,
+      powerId: "logout",
+      name: "Logout",
+      subtitle: "Exit Hyprland session",
+      keywords: ["logout", "log out", "sign out", "exit", "session", "power"],
+      accent: Theme.accent
+    },
+    {
+      isPowerAction: true,
+      powerId: "suspend",
+      name: "Suspend",
+      subtitle: "Put system to sleep",
+      keywords: ["suspend", "sleep", "standby", "power"],
+      accent: Theme.warning
+    },
+    {
+      isPowerAction: true,
+      powerId: "reboot",
+      name: "Reboot",
+      subtitle: "Restart the computer",
+      keywords: ["reboot", "restart", "reset", "power"],
+      accent: Theme.warning
+    },
+    {
+      isPowerAction: true,
+      powerId: "shutdown",
+      name: "Shutdown",
+      subtitle: "Power off the computer",
+      keywords: ["shutdown", "shut down", "poweroff", "power off", "halt", "turn off"],
+      accent: Theme.danger
+    }
+  ]
+
+  component PowerIcon: Canvas {
+    property string iconId: ""
+    property color strokeColor: Theme.textMuted
+
+    antialiasing: true
+    onStrokeColorChanged: requestPaint()
+    onIconIdChanged: requestPaint()
+    onVisibleChanged: if (visible) requestPaint()
+
+    onPaint: {
+      const ctx = getContext("2d");
+      ctx.reset();
+      ctx.scale(width / 28, height / 28);
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      if (iconId === "shutdown") {
+        ctx.beginPath();
+        ctx.arc(14, 15, 8.5, -Math.PI * 0.25, Math.PI * 1.25, false);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(14, 4.5);
+        ctx.lineTo(14, 13.5);
+        ctx.stroke();
+      } else if (iconId === "reboot") {
+        ctx.beginPath();
+        ctx.arc(14, 14, 8.5, Math.PI * 0.2, Math.PI * 1.75, false);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(20, 4);
+        ctx.lineTo(20, 8);
+        ctx.lineTo(16, 8);
+        ctx.stroke();
+      } else if (iconId === "suspend") {
+        ctx.beginPath();
+        ctx.arc(14, 14, 8, 0.24, -1.81, false);
+        ctx.arc(18, 10, 7, 3.71, 1.00, true);
+        ctx.closePath();
+        ctx.stroke();
+      } else if (iconId === "logout") {
+        ctx.beginPath();
+        ctx.moveTo(14, 5.5);
+        ctx.lineTo(7, 5.5);
+        ctx.lineTo(7, 22.5);
+        ctx.lineTo(14, 22.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(12, 14);
+        ctx.lineTo(22.5, 14);
+        ctx.moveTo(18.5, 10);
+        ctx.lineTo(22.5, 14);
+        ctx.lineTo(18.5, 18);
+        ctx.stroke();
+      }
+    }
+  }
+
   function show() {
     const focused = Hyprland.focusedMonitor;
     if (focused) {
@@ -51,8 +145,25 @@ PanelWindow {
     appList.positionViewAtIndex(next, ListView.Contain);
   }
 
+  function runPowerAction(actionId) {
+    root.hide();
+    if (actionId === "logout") {
+      Hyprland.dispatch("hl.dsp.exit()");
+    } else if (actionId === "suspend") {
+      Quickshell.execDetached(["systemctl", "suspend"]);
+    } else if (actionId === "reboot") {
+      Quickshell.execDetached(["systemctl", "reboot"]);
+    } else if (actionId === "shutdown") {
+      Quickshell.execDetached(["systemctl", "poweroff"]);
+    }
+  }
+
   function launch(entry) {
     if (!entry) return;
+    if (entry.isPowerAction) {
+      root.runPowerAction(entry.powerId);
+      return;
+    }
     root.hide();
     if (entry.runInTerminal && entry.command && entry.command.length > 0) {
       const args = ["kitty", "-e"];
@@ -121,6 +232,29 @@ PanelWindow {
       }
     }
 
+    if (q.length > 0) {
+      for (let i = 0; i < root.powerActions.length; i++) {
+        const action = root.powerActions[i];
+        const name = action.name.toLowerCase();
+        let rank = -1;
+        if (name.startsWith(q)) {
+          rank = 0;
+        } else if (name.indexOf(q) !== -1) {
+          rank = 1;
+        } else {
+          for (let k = 0; k < action.keywords.length; k++) {
+            if (action.keywords[k].indexOf(q) !== -1) {
+              rank = 2;
+              break;
+            }
+          }
+        }
+        if (rank !== -1) {
+          scored.push({ app: action, rank: rank, name: name });
+        }
+      }
+    }
+
     scored.sort((a, b) => {
       if (a.rank !== b.rank) return a.rank - b.rank;
       return a.name.localeCompare(b.name);
@@ -161,7 +295,7 @@ PanelWindow {
     id: card
     anchors.centerIn: parent
     width: Math.min(520, parent.width - 40)
-    height: Math.min(460, parent.height - 80)
+    height: Math.min(480, parent.height - 80)
     radius: Theme.radiusLarge
     color: Theme.bgCard
     border.width: 1
@@ -277,10 +411,13 @@ PanelWindow {
           required property int index
 
           readonly property bool selected: appList.currentIndex === index
-          readonly property string iconSource: modelData.icon
+          readonly property bool isPower: Boolean(modelData.isPowerAction)
+          readonly property string iconSource: (!isPower && modelData.icon)
             ? Quickshell.iconPath(modelData.icon, true)
             : ""
-          readonly property string subtitle: modelData.genericName || modelData.comment || ""
+          readonly property string subtitle: isPower
+            ? (modelData.subtitle || "")
+            : (modelData.genericName || modelData.comment || "")
 
           width: appList.width
           height: 44
@@ -298,7 +435,7 @@ PanelWindow {
             width: 3
             height: 22
             radius: 2
-            color: Theme.accent
+            color: appRow.isPower ? appRow.modelData.accent : Theme.accent
           }
 
           RowLayout {
@@ -314,16 +451,27 @@ PanelWindow {
               radius: Theme.radius
               color: appRow.iconSource.length > 0 ? "transparent" : Theme.surface
 
+              PowerIcon {
+                anchors.centerIn: parent
+                width: 18
+                height: 18
+                visible: appRow.isPower
+                iconId: appRow.isPower ? appRow.modelData.powerId : ""
+                strokeColor: appRow.isPower
+                  ? (appRow.selected ? appRow.modelData.accent : Theme.textMuted)
+                  : Theme.textMuted
+              }
+
               IconImage {
                 anchors.fill: parent
-                visible: appRow.iconSource.length > 0
+                visible: !appRow.isPower && appRow.iconSource.length > 0
                 source: appRow.iconSource
                 mipmap: true
               }
 
               Text {
                 anchors.centerIn: parent
-                visible: appRow.iconSource.length === 0
+                visible: !appRow.isPower && appRow.iconSource.length === 0
                 text: (appRow.modelData.name || "?").charAt(0).toUpperCase()
                 color: Theme.accent
                 font.pixelSize: Theme.fontSizeSmall
@@ -373,6 +521,74 @@ PanelWindow {
           text: "No matching apps"
           color: Theme.textMuted
           font.pixelSize: Theme.fontSize
+        }
+      }
+
+      Rectangle {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 1
+        color: Theme.border
+      }
+
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+
+        Repeater {
+          model: root.powerActions
+
+          delegate: Rectangle {
+            id: powerTile
+            required property var modelData
+
+            Layout.fillWidth: true
+            Layout.preferredHeight: 34
+            radius: Theme.radius
+            color: powerMouse.containsMouse ? Theme.surfaceHover : Theme.surface
+            border.width: 1
+            border.color: powerMouse.containsMouse ? modelData.accent : Theme.border
+
+            Behavior on color {
+              ColorAnimation {
+                duration: 120
+              }
+            }
+
+            Behavior on border.color {
+              ColorAnimation {
+                duration: 120
+              }
+            }
+
+            Row {
+              anchors.centerIn: parent
+              spacing: 6
+
+              PowerIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 15
+                height: 15
+                iconId: powerTile.modelData.powerId
+                strokeColor: powerMouse.containsMouse ? powerTile.modelData.accent : Theme.textMuted
+              }
+
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: powerTile.modelData.name
+                color: powerMouse.containsMouse ? Theme.text : Theme.textMuted
+                font.pixelSize: Theme.fontSizeSmall
+                font.weight: Font.Medium
+              }
+            }
+
+            MouseArea {
+              id: powerMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.runPowerAction(powerTile.modelData.powerId)
+            }
+          }
         }
       }
     }
