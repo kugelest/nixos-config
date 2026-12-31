@@ -152,6 +152,113 @@ PanelWindow {
     }
   }
 
+  component LauncherRow: Rectangle {
+    id: rowRoot
+
+    required property ListView listView
+    required property int rowIndex
+    property string title: ""
+    property string subtitle: ""
+    property string badgeText: ""
+    property bool active: false
+    property color accentColor: Theme.accent
+    property int indicatorHeight: 26
+    property int leftPadding: 14
+    property int contentSpacing: 12
+    property int textSpacing: 2
+    property int leadingWidth: 34
+    property int leadingHeight: 34
+
+    readonly property bool selected: listView.currentIndex === rowIndex
+
+    default property alias leadingContent: leadingSlot.data
+
+    signal activated()
+
+    width: listView.width
+    height: 54
+    radius: Theme.radius
+    color: selected ? Theme.surfaceHover : (active ? Theme.surface : "transparent")
+    border.width: active ? 1 : 0
+    border.color: Theme.accent
+
+    Rectangle {
+      visible: rowRoot.selected || rowRoot.active
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      width: 3
+      height: rowRoot.indicatorHeight
+      radius: Math.min(2, Theme.radius)
+      color: rowRoot.accentColor
+    }
+
+    RowLayout {
+      anchors.fill: parent
+      anchors.leftMargin: rowRoot.leftPadding
+      anchors.rightMargin: 12
+      spacing: rowRoot.contentSpacing
+
+      Item {
+        id: leadingSlot
+        Layout.preferredWidth: rowRoot.leadingWidth
+        Layout.preferredHeight: rowRoot.leadingHeight
+        Layout.alignment: Qt.AlignVCenter
+      }
+
+      ColumnLayout {
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignVCenter
+        spacing: rowRoot.textSpacing
+
+        Text {
+          Layout.fillWidth: true
+          text: rowRoot.title
+          color: Theme.text
+          font.pixelSize: Theme.fontSize
+          font.weight: (rowRoot.selected || rowRoot.active) ? Font.DemiBold : Font.Normal
+          elide: Text.ElideRight
+          maximumLineCount: 1
+        }
+
+        Text {
+          Layout.fillWidth: true
+          visible: rowRoot.subtitle.length > 0
+          text: rowRoot.subtitle
+          color: Theme.textMuted
+          font.pixelSize: Theme.fontSizeSmall - 1
+          elide: Text.ElideRight
+          maximumLineCount: 1
+        }
+      }
+
+      Rectangle {
+        visible: rowRoot.badgeText.length > 0
+        Layout.preferredWidth: badgeLabel.implicitWidth + 14
+        Layout.preferredHeight: 22
+        Layout.alignment: Qt.AlignVCenter
+        radius: Math.max(0, Theme.radius - 2)
+        color: Theme.accent
+
+        Text {
+          id: badgeLabel
+          anchors.centerIn: parent
+          text: rowRoot.badgeText
+          color: Theme.accentText
+          font.pixelSize: Theme.fontSizeSmall - 1
+          font.weight: Font.DemiBold
+        }
+      }
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onPositionChanged: mouse => root.handleRowHover(rowRoot.listView, rowRoot.rowIndex, rowRoot, mouse.x, mouse.y)
+      onClicked: rowRoot.activated()
+    }
+  }
+
   function resolveAccentColor(accentKey) {
     if (accentKey === "danger") return Theme.danger;
     if (accentKey === "warning") return Theme.warning;
@@ -1394,96 +1501,48 @@ PanelWindow {
         boundsBehavior: Flickable.StopAtBounds
         model: root.filteredApps
 
-        delegate: Rectangle {
+        delegate: LauncherRow {
           id: appRow
           required property var modelData
           required property int index
 
-          readonly property bool selected: appList.currentIndex === index
           readonly property string iconSource: modelData.icon
             ? Quickshell.iconPath(modelData.icon, true)
             : ""
-          readonly property string subtitle: modelData.genericName || modelData.comment || ""
 
-          width: appList.width
+          listView: appList
+          rowIndex: index
           height: 44
-          radius: Theme.radius
-          color: selected ? Theme.surfaceHover : "transparent"
+          indicatorHeight: 22
+          leftPadding: 12
+          contentSpacing: 10
+          textSpacing: 1
+          leadingWidth: 26
+          leadingHeight: 26
+          title: modelData.name || modelData.id
+          subtitle: modelData.genericName || modelData.comment || ""
+          onActivated: root.launch(modelData)
 
           Rectangle {
-            visible: appRow.selected
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: 3
-            height: 22
-            radius: Math.min(2, Theme.radius)
-            color: Theme.accent
-          }
-
-          RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
-            spacing: 10
+            radius: Theme.radius
+            color: appRow.iconSource.length > 0 ? "transparent" : Theme.surface
 
-            Rectangle {
-              Layout.preferredWidth: 26
-              Layout.preferredHeight: 26
-              Layout.alignment: Qt.AlignVCenter
-              radius: Theme.radius
-              color: appRow.iconSource.length > 0 ? "transparent" : Theme.surface
-
-              IconImage {
-                anchors.fill: parent
-                visible: appRow.iconSource.length > 0
-                source: appRow.iconSource
-                mipmap: true
-              }
-
-              Text {
-                anchors.centerIn: parent
-                visible: appRow.iconSource.length === 0
-                text: (appRow.modelData.name || "?").charAt(0).toUpperCase()
-                color: Theme.accent
-                font.pixelSize: Theme.fontSizeSmall
-                font.bold: true
-              }
+            IconImage {
+              anchors.fill: parent
+              visible: appRow.iconSource.length > 0
+              source: appRow.iconSource
+              mipmap: true
             }
 
-            ColumnLayout {
-              Layout.fillWidth: true
-              Layout.alignment: Qt.AlignVCenter
-              spacing: 1
-
-              Text {
-                Layout.fillWidth: true
-                text: appRow.modelData.name || appRow.modelData.id
-                color: Theme.text
-                font.pixelSize: Theme.fontSize
-                font.weight: appRow.selected ? Font.DemiBold : Font.Normal
-                elide: Text.ElideRight
-                maximumLineCount: 1
-              }
-
-              Text {
-                Layout.fillWidth: true
-                visible: appRow.subtitle.length > 0
-                text: appRow.subtitle
-                color: Theme.textMuted
-                font.pixelSize: Theme.fontSizeSmall - 1
-                elide: Text.ElideRight
-                maximumLineCount: 1
-              }
+            Text {
+              anchors.centerIn: parent
+              visible: appRow.iconSource.length === 0
+              text: (appRow.modelData.name || "?").charAt(0).toUpperCase()
+              color: Theme.accent
+              font.pixelSize: Theme.fontSizeSmall
+              font.bold: true
             }
-          }
-
-          MouseArea {
-            id: rowMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onPositionChanged: mouse => root.handleRowHover(appList, appRow.index, appRow, mouse.x, mouse.y)
-            onClicked: root.launch(appRow.modelData)
           }
         }
 
@@ -1509,131 +1568,55 @@ PanelWindow {
         boundsBehavior: Flickable.StopAtBounds
         model: root.filteredThemes
 
-        delegate: Rectangle {
+        delegate: LauncherRow {
           id: themeRow
           required property var modelData
           required property int index
 
-          readonly property bool isActive: Theme.currentId === modelData.id
-          readonly property bool selected: themeList.currentIndex === index
-
-          width: themeList.width
-          height: 54
-          radius: Theme.radius
-          color: selected ? Theme.surfaceHover : (isActive ? Theme.surface : "transparent")
-          border.width: isActive ? 1 : 0
-          border.color: Theme.accent
-
-          Behavior on color {
-            ColorAnimation {
-              duration: 120
-            }
+          listView: themeList
+          rowIndex: index
+          leadingWidth: 74
+          leadingHeight: 34
+          active: Theme.currentId === modelData.id
+          accentColor: modelData.accent
+          title: modelData.name
+          subtitle: modelData.tagline
+          badgeText: active ? "Active" : ""
+          onActivated: {
+            themeList.currentIndex = themeRow.index;
+            root.selectTheme(themeRow.modelData.id);
+            searchInput.forceActiveFocus();
           }
 
+          // Mini palette preview card
           Rectangle {
-            visible: themeRow.selected || themeRow.isActive
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: 3
-            height: 26
-            radius: Math.min(2, Theme.radius)
-            color: themeRow.modelData.accent
-          }
-
-          RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 12
-            spacing: 12
+            radius: Math.min(6, themeRow.modelData.radius)
+            color: themeRow.modelData.kittyBg
+            border.width: 1
+            border.color: themeRow.modelData.border
 
-            // Mini palette preview card
-            Rectangle {
-              Layout.preferredWidth: 74
-              Layout.preferredHeight: 34
-              Layout.alignment: Qt.AlignVCenter
-              radius: Math.min(6, themeRow.modelData.radius)
-              color: themeRow.modelData.kittyBg
-              border.width: 1
-              border.color: themeRow.modelData.border
+            Row {
+              anchors.centerIn: parent
+              spacing: 4
 
-              Row {
-                anchors.centerIn: parent
-                spacing: 4
+              Repeater {
+                model: [
+                  themeRow.modelData.surface,
+                  themeRow.modelData.accent,
+                  themeRow.modelData.success,
+                  themeRow.modelData.warning,
+                  themeRow.modelData.danger
+                ]
 
-                Repeater {
-                  model: [
-                    themeRow.modelData.surface,
-                    themeRow.modelData.accent,
-                    themeRow.modelData.success,
-                    themeRow.modelData.warning,
-                    themeRow.modelData.danger
-                  ]
-
-                  delegate: Rectangle {
-                    required property color modelData
-                    width: 10
-                    height: 18
-                    radius: Math.min(3, themeRow.modelData.radius)
-                    color: modelData
-                  }
+                delegate: Rectangle {
+                  required property color modelData
+                  width: 10
+                  height: 18
+                  radius: Math.min(3, themeRow.modelData.radius)
+                  color: modelData
                 }
               }
-            }
-
-            ColumnLayout {
-              Layout.fillWidth: true
-              Layout.alignment: Qt.AlignVCenter
-              spacing: 2
-
-              Text {
-                Layout.fillWidth: true
-                text: themeRow.modelData.name
-                color: Theme.text
-                font.pixelSize: Theme.fontSize
-                font.weight: (themeRow.isActive || themeRow.selected) ? Font.DemiBold : Font.Normal
-                elide: Text.ElideRight
-                maximumLineCount: 1
-              }
-
-              Text {
-                Layout.fillWidth: true
-                text: themeRow.modelData.tagline
-                color: Theme.textMuted
-                font.pixelSize: Theme.fontSizeSmall - 1
-                elide: Text.ElideRight
-                maximumLineCount: 1
-              }
-            }
-
-            Rectangle {
-              visible: themeRow.isActive
-              Layout.preferredWidth: activeLabel.implicitWidth + 14
-              Layout.preferredHeight: 22
-              Layout.alignment: Qt.AlignVCenter
-              radius: Math.max(0, Theme.radius - 2)
-              color: Theme.accent
-
-              Text {
-                id: activeLabel
-                anchors.centerIn: parent
-                text: "Active"
-                color: Theme.accentText
-                font.pixelSize: Theme.fontSizeSmall - 1
-                font.weight: Font.DemiBold
-              }
-            }
-          }
-
-          MouseArea {
-            id: themeMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onPositionChanged: mouse => root.handleRowHover(themeList, themeRow.index, themeRow, mouse.x, mouse.y)
-            onClicked: {
-              themeList.currentIndex = themeRow.index;
-              root.selectTheme(themeRow.modelData.id);
-              searchInput.forceActiveFocus();
             }
           }
         }
@@ -1666,130 +1649,71 @@ PanelWindow {
           boundsBehavior: Flickable.StopAtBounds
           model: root.filteredJsonItems
 
-          delegate: Rectangle {
+          delegate: LauncherRow {
             id: itemRow
             required property var modelData
             required property int index
 
-            readonly property bool selected: jsonList.currentIndex === index
             readonly property bool tintIcon: Boolean(root.activeTabObj && root.activeTabObj.tintIcons)
             readonly property bool isBookmarkMode: Boolean(root.activeTabObj && root.activeTabObj.addMode === "bookmark")
             readonly property string iconSource: root.resolveUnifiedIconSource(modelData.icon, root.cachedFavicons)
 
-            width: jsonList.width
-            height: 54
-            radius: Theme.radius
-            color: selected ? Theme.surfaceHover : "transparent"
-
-            Behavior on color {
-              ColorAnimation {
-                duration: 120
+            listView: jsonList
+            rowIndex: index
+            accentColor: root.tabAccent
+            title: modelData.name
+            subtitle: modelData.subtitle
+            onActivated: {
+              if (root.activeTabObj) {
+                root.runJsonItem(root.activeTabObj.id, itemRow.modelData);
               }
             }
 
             Rectangle {
-              visible: itemRow.selected
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              width: 3
-              height: 26
-              radius: Math.min(2, Theme.radius)
-              color: root.tabAccent
-            }
-
-            RowLayout {
               anchors.fill: parent
-              anchors.leftMargin: 14
-              anchors.rightMargin: 12
-              spacing: 12
+              radius: Theme.radius
+              color: itemRow.selected ? Theme.bg : Theme.surface
 
-              Rectangle {
-                Layout.preferredWidth: 34
-                Layout.preferredHeight: 34
-                Layout.alignment: Qt.AlignVCenter
-                radius: Theme.radius
-                color: itemRow.selected ? Theme.bg : Theme.surface
-
-                Image {
-                  id: itemIconImg
-                  anchors.centerIn: parent
-                  width: 20
-                  height: 20
-                  sourceSize.width: 40
-                  sourceSize.height: 40
-                  fillMode: Image.PreserveAspectFit
-                  smooth: true
-                  mipmap: true
-                  asynchronous: true
-                  cache: true
-                  source: itemRow.iconSource
-                  visible: status === Image.Ready && !itemRow.tintIcon
-                }
-
-                MultiEffect {
-                  anchors.fill: itemIconImg
-                  source: itemIconImg
-                  visible: itemIconImg.status === Image.Ready && itemRow.tintIcon
-                  brightness: 1.0
-                  colorization: 1.0
-                  colorizationColor: itemRow.selected ? root.tabAccent : Theme.textMuted
-                }
-
-                BookmarkIcon {
-                  anchors.centerIn: parent
-                  width: 20
-                  height: 20
-                  visible: itemIconImg.status !== Image.Ready && itemRow.isBookmarkMode
-                  strokeColor: itemRow.selected ? root.tabAccent : Theme.textMuted
-                }
-
-                Text {
-                  anchors.centerIn: parent
-                  visible: itemIconImg.status !== Image.Ready && !itemRow.isBookmarkMode
-                  text: (itemRow.modelData.name || "?").charAt(0).toUpperCase()
-                  color: itemRow.selected ? root.tabAccent : Theme.textMuted
-                  font.pixelSize: Theme.fontSizeSmall
-                  font.bold: true
-                }
+              Image {
+                id: itemIconImg
+                anchors.centerIn: parent
+                width: 20
+                height: 20
+                sourceSize.width: 40
+                sourceSize.height: 40
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
+                asynchronous: true
+                cache: true
+                source: itemRow.iconSource
+                visible: status === Image.Ready && !itemRow.tintIcon
               }
 
-              ColumnLayout {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-                spacing: 2
-
-                Text {
-                  Layout.fillWidth: true
-                  text: itemRow.modelData.name
-                  color: Theme.text
-                  font.pixelSize: Theme.fontSize
-                  font.weight: itemRow.selected ? Font.DemiBold : Font.Normal
-                  elide: Text.ElideRight
-                  maximumLineCount: 1
-                }
-
-                Text {
-                  Layout.fillWidth: true
-                  visible: itemRow.modelData.subtitle.length > 0
-                  text: itemRow.modelData.subtitle
-                  color: Theme.textMuted
-                  font.pixelSize: Theme.fontSizeSmall - 1
-                  elide: Text.ElideRight
-                  maximumLineCount: 1
-                }
+              MultiEffect {
+                anchors.fill: itemIconImg
+                source: itemIconImg
+                visible: itemIconImg.status === Image.Ready && itemRow.tintIcon
+                brightness: 1.0
+                colorization: 1.0
+                colorizationColor: itemRow.selected ? root.tabAccent : Theme.textMuted
               }
-            }
 
-            MouseArea {
-              id: itemMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onPositionChanged: mouse => root.handleRowHover(jsonList, itemRow.index, itemRow, mouse.x, mouse.y)
-              onClicked: {
-                if (root.activeTabObj) {
-                  root.runJsonItem(root.activeTabObj.id, itemRow.modelData);
-                }
+              BookmarkIcon {
+                anchors.centerIn: parent
+                width: 20
+                height: 20
+                visible: itemIconImg.status !== Image.Ready && itemRow.isBookmarkMode
+                strokeColor: itemRow.selected ? root.tabAccent : Theme.textMuted
+              }
+
+              Text {
+                anchors.centerIn: parent
+                visible: itemIconImg.status !== Image.Ready && !itemRow.isBookmarkMode
+                text: (itemRow.modelData.name || "?").charAt(0).toUpperCase()
+                color: itemRow.selected ? root.tabAccent : Theme.textMuted
+                font.pixelSize: Theme.fontSizeSmall
+                font.bold: true
               }
             }
           }
