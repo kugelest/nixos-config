@@ -29,28 +29,12 @@ ShellRoot {
       launcher.show(1);
     }
 
-    function toggleWlan(): void {
-      launcher.toggleWlan();
-    }
-
-    function openWlan(): void {
-      launcher.show(2);
-    }
-
-    function toggleBluetooth(): void {
-      launcher.toggleBluetooth();
-    }
-
-    function openBluetooth(): void {
-      launcher.show(3);
-    }
-
     function toggleThemes(): void {
       launcher.toggleThemes();
     }
 
     function openThemes(): void {
-      launcher.show(4);
+      launcher.show(2);
     }
 
     function togglePower(): void {
@@ -58,7 +42,7 @@ ShellRoot {
     }
 
     function openPower(): void {
-      launcher.show(5);
+      launcher.show(3);
     }
 
     function close(): void {

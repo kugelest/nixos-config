@@ -19,6 +19,7 @@
 
 hl.on("hyprland.start", function()
   hl.exec_cmd("quickshell")
+  hl.exec_cmd("nm-applet --indicator")
 end)
 
 ------------------
@@ -277,8 +278,6 @@ hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(fileManager))
 hl.bind(mainMod .. " + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mainMod .. " + space", hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("qs ipc call launcher toggleBookmarks"))
-hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd("qs ipc call launcher toggleWlan"))
-hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd("qs ipc call launcher toggleBluetooth"))
 hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("qs ipc call launcher toggleThemes"))
 hl.bind(mainMod .. " + P", hl.dsp.exec_cmd("qs ipc call launcher togglePower"))
 -- hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())

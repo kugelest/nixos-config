@@ -27,7 +27,26 @@ in
     brightnessctl
     playerctl
     libnotify
+    networkmanagerapplet
+    wifitui
+    overskride
   ];
+
+  xdg.desktopEntries.wifitui = {
+    name = "Wi-Fi";
+    genericName = "Wi-Fi Manager";
+    comment = "Scan and connect to Wi-Fi networks";
+    exec = "wifitui";
+    icon = "network-wireless";
+    terminal = true;
+    categories = [
+      "Network"
+      "Settings"
+    ];
+    settings = {
+      Keywords = "wifi;wlan;network;wireless;";
+    };
+  };
 
   home.file = {
     ".config/hypr/hyprland.lua" = {
