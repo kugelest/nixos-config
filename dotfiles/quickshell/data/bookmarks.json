@@ -1,62 +1,72 @@
-[
-  {
-    "id": "youtube",
-    "name": "YouTube",
-    "subtitle": "youtube.com",
-    "icon": "favicons/youtube",
-    "command": [
-      "sh",
-      "~/.config/quickshell/open-bookmark.sh",
-      "https://www.youtube.com",
-      "youtube.com"
-    ]
-  },
-  {
-    "id": "mdblist",
-    "name": "MDBList",
-    "subtitle": "mdblist.com",
-    "icon": "favicons/mdblist",
-    "command": [
-      "sh",
-      "~/.config/quickshell/open-bookmark.sh",
-      "https://mdblist.com",
-      "mdblist.com"
-    ]
-  },
-  {
-    "id": "gemini",
-    "name": "Gemini",
-    "subtitle": "gemini.google.com",
-    "icon": "favicons/gemini",
-    "command": [
-      "sh",
-      "~/.config/quickshell/open-bookmark.sh",
-      "https://gemini.google.com",
-      "gemini.google.com"
-    ]
-  },
-  {
-    "id": "antigravity",
-    "name": "Antigravity",
-    "subtitle": "antigravity.google.com",
-    "icon": "favicons/antigravity",
-    "command": [
-      "sh",
-      "~/.config/quickshell/open-bookmark.sh",
-      "https://antigravity.google.com",
-      "antigravity.google.com"
-    ]
-  },
-  {
-    "id": "reddit",
-    "name": "Reddit",
-    "subtitle": "reddit.com",
-    "icon": "favicons/reddit",
-    "command": [
-      "sh",
-      "~/.config/quickshell/open-bookmark.sh",
-      "https://www.reddit.com",
-      "reddit.com"
-    ]
-  }
-]
+{
+  "id": "bookmarks",
+  "label": "Bookmarks",
+  "shortcut": "Super+B",
+  "placeholder": "Search bookmarks...",
+  "order": 10,
+  "tintIcons": false,
+  "writable": true,
+  "addMode": "bookmark",
+  "items": [
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "subtitle": "youtube.com",
+      "icon": "~/.local/state/quickshell/favicons/youtube",
+      "command": [
+        "sh",
+        "~/.config/quickshell/open-bookmark.sh",
+        "https://www.youtube.com",
+        "youtube.com"
+      ]
+    },
+    {
+      "id": "mdblist",
+      "name": "MDBList",
+      "subtitle": "mdblist.com",
+      "icon": "~/.local/state/quickshell/favicons/mdblist",
+      "command": [
+        "sh",
+        "~/.config/quickshell/open-bookmark.sh",
+        "https://mdblist.com",
+        "mdblist.com"
+      ]
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini",
+      "subtitle": "gemini.google.com",
+      "icon": "~/.local/state/quickshell/favicons/gemini",
+      "command": [
+        "sh",
+        "~/.config/quickshell/open-bookmark.sh",
+        "https://gemini.google.com",
+        "gemini.google.com"
+      ]
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "subtitle": "antigravity.google.com",
+      "icon": "~/.local/state/quickshell/favicons/antigravity",
+      "command": [
+        "sh",
+        "~/.config/quickshell/open-bookmark.sh",
+        "https://antigravity.google.com",
+        "antigravity.google.com"
+      ]
+    },
+    {
+      "id": "reddit",
+      "name": "Reddit",
+      "subtitle": "reddit.com",
+      "icon": "~/.local/state/quickshell/favicons/reddit",
+      "command": [
+        "sh",
+        "~/.config/quickshell/open-bookmark.sh",
+        "https://www.reddit.com",
+        "reddit.com"
+      ]
+    }
+  ]
+}

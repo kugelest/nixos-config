@@ -18,7 +18,7 @@ ShellRoot {
     }
 
     function open(): void {
-      launcher.show(0);
+      launcher.showTab("apps");
     }
 
     function toggleBookmarks(): void {
@@ -26,7 +26,7 @@ ShellRoot {
     }
 
     function openBookmarks(): void {
-      launcher.show(1);
+      launcher.showTab("bookmarks");
     }
 
     function toggleThemes(): void {
@@ -34,7 +34,7 @@ ShellRoot {
     }
 
     function openThemes(): void {
-      launcher.show(2);
+      launcher.showTab("themes");
     }
 
     function togglePower(): void {
@@ -42,7 +42,15 @@ ShellRoot {
     }
 
     function openPower(): void {
-      launcher.show(3);
+      launcher.showTab("power");
+    }
+
+    function toggleTab(id: string): void {
+      launcher.toggleTabById(id);
+    }
+
+    function openTab(id: string): void {
+      launcher.showTab(id);
     }
 
     function close(): void {

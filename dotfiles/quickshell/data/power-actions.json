@@ -1,54 +1,63 @@
-[
-  {
-    "id": "reload",
-    "name": "Reload",
-    "subtitle": "Reload Hyprland, Kitty & restart Quickshell",
-    "icon": "icons/reload.svg",
-    "command": [
-      "sh",
-      "-c",
-      "hyprctl reload; pkill -USR1 -x kitty 2>/dev/null || pkill -USR1 -x .kitty-wrapped 2>/dev/null || true; qs kill; sleep 0.3; exec quickshell"
-    ]
-  },
-  {
-    "id": "logout",
-    "name": "Logout",
-    "subtitle": "Exit Hyprland session",
-    "icon": "icons/logout.svg",
-    "command": [
-      "hyprctl",
-      "dispatch",
-      "hl.dsp.exit()"
-    ]
-  },
-  {
-    "id": "suspend",
-    "name": "Suspend",
-    "subtitle": "Put system to sleep",
-    "icon": "icons/suspend.svg",
-    "command": [
-      "systemctl",
-      "suspend"
-    ]
-  },
-  {
-    "id": "reboot",
-    "name": "Reboot",
-    "subtitle": "Restart the computer",
-    "icon": "icons/reboot.svg",
-    "command": [
-      "systemctl",
-      "reboot"
-    ]
-  },
-  {
-    "id": "shutdown",
-    "name": "Shutdown",
-    "subtitle": "Power off the computer",
-    "icon": "icons/shutdown.svg",
-    "command": [
-      "systemctl",
-      "poweroff"
-    ]
-  }
-]
+{
+  "id": "power",
+  "label": "Power",
+  "shortcut": "Super+P",
+  "placeholder": "Search power actions...",
+  "accent": "danger",
+  "order": 30,
+  "tintIcons": true,
+  "items": [
+    {
+      "id": "reload",
+      "name": "Reload",
+      "subtitle": "Reload Hyprland, Kitty & restart Quickshell",
+      "icon": "~/.config/quickshell/icons/reload.svg",
+      "command": [
+        "sh",
+        "-c",
+        "hyprctl reload; pkill -USR1 -x kitty 2>/dev/null || pkill -USR1 -x .kitty-wrapped 2>/dev/null || true; qs kill; sleep 0.3; exec quickshell"
+      ]
+    },
+    {
+      "id": "logout",
+      "name": "Logout",
+      "subtitle": "Exit Hyprland session",
+      "icon": "~/.config/quickshell/icons/logout.svg",
+      "command": [
+        "hyprctl",
+        "dispatch",
+        "hl.dsp.exit()"
+      ]
+    },
+    {
+      "id": "suspend",
+      "name": "Suspend",
+      "subtitle": "Put system to sleep",
+      "icon": "~/.config/quickshell/icons/suspend.svg",
+      "command": [
+        "systemctl",
+        "suspend"
+      ]
+    },
+    {
+      "id": "reboot",
+      "name": "Reboot",
+      "subtitle": "Restart the computer",
+      "icon": "~/.config/quickshell/icons/reboot.svg",
+      "command": [
+        "systemctl",
+        "reboot"
+      ]
+    },
+    {
+      "id": "shutdown",
+      "name": "Shutdown",
+      "subtitle": "Power off the computer",
+      "icon": "~/.config/quickshell/icons/shutdown.svg",
+      "command": [
+        "systemctl",
+        "poweroff"
+      ]
+    }
+  ]
+}

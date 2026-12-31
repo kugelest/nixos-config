@@ -11,38 +11,68 @@ PanelWindow {
   id: root
 
   property bool shown: false
-  property int activeTab: 0 // 0 = Apps, 1 = Bookmarks, 2 = Themes, 3 = Power
+  property string activeTabId: "apps"
   property string query: ""
-  property var usageStats: ({ apps: {}, bookmarks: {}, themes: {}, power: {} })
-  property var sortUsage: ({ apps: {}, bookmarks: {}, themes: {}, power: {} })
+  property var usageStats: ({})
+  property var sortUsage: ({})
   property real sortNow: Date.now()
 
-  readonly property int tabCount: 4
-  readonly property string configDir: Theme.configDir
-  readonly property string bookmarksSeedPath: Theme.dataDir + "/bookmarks.json"
-  readonly property string bookmarksStatePath: Theme.stateDir + "/bookmarks.json"
-  readonly property string powerActionsFilePath: Theme.dataDir + "/power-actions.json"
-  readonly property string faviconFetcher: configDir + "/fetch-favicons.sh"
+  readonly property string tabLoaderScript: Theme.configDir + "/load-tabs.sh"
+  readonly property string faviconFetcher: Theme.configDir + "/fetch-favicons.sh"
   readonly property string faviconCacheDir: Theme.stateDir + "/favicons"
   property var cachedFavicons: ({})
-  property bool stateBookmarksChecked: false
-  property bool stateBookmarksLoaded: false
-  property bool seedBookmarksLoaded: false
-  property string seedBookmarksRaw: ""
   property bool addingBookmark: false
   property var pendingBookmark: null
+  property string pendingBookmarkTabId: ""
   property string addBookmarkStatus: ""
-  readonly property color tabAccent: root.activeTab === 3 ? Theme.danger : Theme.accent
-  readonly property string searchPlaceholder: {
-    if (root.activeTab === 1) return "Search bookmarks...";
-    if (root.activeTab === 2) return "Search themes...";
-    if (root.activeTab === 3) return "Search power actions...";
-    return "Search apps...";
+
+  readonly property var builtinTabs: [
+    {
+      id: "apps",
+      kind: "apps",
+      label: "Apps",
+      shortcut: "Super+Space",
+      placeholder: "Search apps...",
+      accentKey: "accent",
+      order: 0
+    },
+    {
+      id: "themes",
+      kind: "themes",
+      label: "Themes",
+      shortcut: "Super+T",
+      placeholder: "Search themes...",
+      accentKey: "accent",
+      order: 20
+    }
+  ]
+
+  property var tabs: builtinTabs
+
+  readonly property var activeTabObj: {
+    for (let i = 0; i < root.tabs.length; i++) {
+      if (root.tabs[i].id === root.activeTabId) {
+        return root.tabs[i];
+      }
+    }
+    return root.tabs.length > 0 ? root.tabs[0] : null;
   }
+
+  readonly property int activeTabIndex: {
+    for (let i = 0; i < root.tabs.length; i++) {
+      if (root.tabs[i].id === root.activeTabId) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  readonly property string activeTabKind: root.activeTabObj ? root.activeTabObj.kind : "apps"
+  readonly property color tabAccent: root.resolveAccentColor(root.activeTabObj ? root.activeTabObj.accentKey : "accent")
+  readonly property string searchPlaceholder: root.activeTabObj ? root.activeTabObj.placeholder : "Search..."
   readonly property int activeResultCount: {
-    if (root.activeTab === 1) return root.filteredBookmarks.length;
-    if (root.activeTab === 2) return root.filteredThemes.length;
-    if (root.activeTab === 3) return root.filteredPowerActions.length;
+    if (root.activeTabKind === "themes") return root.filteredThemes.length;
+    if (root.activeTabKind === "json") return root.filteredJsonItems.length;
     return root.filteredApps.length;
   }
 
@@ -66,6 +96,13 @@ PanelWindow {
   }
 
   Process {
+    id: tabLoaderProc
+    stdout: StdioCollector {
+      onStreamFinished: root.loadDiscoveredTabs(text)
+    }
+  }
+
+  Process {
     id: faviconSyncProc
     stdout: StdioCollector {
       onStreamFinished: root.mergeCachedFavicons(text)
@@ -79,52 +116,8 @@ PanelWindow {
     }
   }
 
-  property var bookmarks: []
-
-  FileView {
-    id: stateBookmarksFile
-    path: root.bookmarksStatePath
-    preload: true
-    printErrors: false
-
-    onLoaded: {
-      const ok = root.loadBookmarks(text());
-      root.stateBookmarksChecked = true;
-      root.stateBookmarksLoaded = ok;
-      if (!ok) {
-        root.maybeApplySeedBookmarks();
-      }
-    }
-
-    onLoadFailed: {
-      root.stateBookmarksChecked = true;
-      root.stateBookmarksLoaded = false;
-      root.maybeApplySeedBookmarks();
-    }
-  }
-
-  FileView {
-    id: seedBookmarksFile
-    path: root.bookmarksSeedPath
-    preload: true
-    printErrors: false
-
-    onLoaded: {
-      root.seedBookmarksRaw = text();
-      root.seedBookmarksLoaded = true;
-      root.maybeApplySeedBookmarks();
-    }
-  }
-
-  property var powerActions: []
-
-  FileView {
-    id: powerActionsFile
-    path: root.powerActionsFilePath
-    preload: true
-    printErrors: false
-
-    onLoaded: root.loadPowerActions(text())
+  Component.onCompleted: {
+    tabLoaderProc.exec(["sh", root.tabLoaderScript, Theme.dataDir, Theme.stateDir]);
   }
 
   component BookmarkIcon: Canvas {
@@ -157,6 +150,13 @@ PanelWindow {
     }
   }
 
+  function resolveAccentColor(accentKey) {
+    if (accentKey === "danger") return Theme.danger;
+    if (accentKey === "warning") return Theme.warning;
+    if (accentKey === "success") return Theme.success;
+    return Theme.accent;
+  }
+
   function normalizeBucket(raw) {
     const out = {};
     if (!raw || typeof raw !== "object") return out;
@@ -176,12 +176,14 @@ PanelWindow {
   }
 
   function cloneUsage(stats) {
-    return {
-      apps: root.normalizeBucket(stats && stats.apps),
-      bookmarks: root.normalizeBucket(stats && stats.bookmarks),
-      themes: root.normalizeBucket(stats && stats.themes),
-      power: root.normalizeBucket(stats && stats.power)
-    };
+    const out = {};
+    if (!stats || typeof stats !== "object") return out;
+    const keys = Object.keys(stats);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      out[k] = root.normalizeBucket(stats[k]);
+    }
+    return out;
   }
 
   function refreshSortUsage() {
@@ -208,7 +210,7 @@ PanelWindow {
   }
 
   function recordUsage(bucket, key) {
-    if (!key) return;
+    if (!bucket || !key) return;
     const next = root.cloneUsage(root.usageStats);
     if (!next[bucket]) next[bucket] = {};
     const prev = next[bucket][key];
@@ -226,20 +228,76 @@ PanelWindow {
 
   function resetSelections() {
     appList.currentIndex = 0;
-    bookmarkList.currentIndex = 0;
     themeList.currentIndex = 0;
-    powerList.currentIndex = 0;
+    jsonList.currentIndex = 0;
     Qt.callLater(() => {
-      if (root.activeTab === 0) {
-        appList.positionViewAtBeginning();
-      } else if (root.activeTab === 1) {
-        bookmarkList.positionViewAtBeginning();
-      } else if (root.activeTab === 2) {
+      if (root.activeTabKind === "themes") {
         themeList.positionViewAtBeginning();
-      } else if (root.activeTab === 3) {
-        powerList.positionViewAtBeginning();
+      } else if (root.activeTabKind === "json") {
+        jsonList.positionViewAtBeginning();
+      } else {
+        appList.positionViewAtBeginning();
       }
     });
+  }
+
+  function expandHomePath(p) {
+    const str = String(p || "");
+    const home = Quickshell.env("HOME") || "";
+    if (home.length > 0 && str.startsWith("~/")) {
+      return home + str.slice(1);
+    }
+    return str;
+  }
+
+  function expandCommand(cmd) {
+    const out = [];
+    for (let i = 0; i < cmd.length; i++) {
+      out.push(root.expandHomePath(cmd[i]));
+    }
+    return out;
+  }
+
+  function normalizeIconPath(icon) {
+    if (!icon) return "";
+    const trimmed = String(icon).trim();
+    if (trimmed.length === 0) return "";
+    if (trimmed.startsWith("favicons/")) {
+      return "~/.local/state/quickshell/" + trimmed;
+    }
+    if (trimmed.startsWith("icons/")) {
+      return "~/.config/quickshell/" + trimmed;
+    }
+    return trimmed;
+  }
+
+  function extractFaviconId(icon) {
+    const expanded = root.expandHomePath(icon);
+    const prefix = root.faviconCacheDir + "/";
+    if (expanded.startsWith(prefix)) {
+      const rest = expanded.slice(prefix.length);
+      if (rest.length > 0 && rest.indexOf("/") === -1) {
+        return rest;
+      }
+    }
+    return "";
+  }
+
+  function resolveUnifiedIconSource(icon, cachedMap) {
+    if (!icon) return "";
+    const trimmed = String(icon).trim();
+    if (trimmed.length === 0) return "";
+    if (trimmed.startsWith("file://")) return trimmed;
+    const expanded = root.expandHomePath(trimmed);
+    const favPrefix = root.faviconCacheDir + "/";
+    if (expanded.startsWith(favPrefix)) {
+      const favId = expanded.slice(favPrefix.length);
+      return (favId.length > 0 && cachedMap && cachedMap[favId])
+        ? ("file://" + expanded)
+        : "";
+    }
+    if (expanded.startsWith("/")) return "file://" + expanded;
+    return "";
   }
 
   function extractHost(url) {
@@ -248,20 +306,6 @@ PanelWindow {
     host = host.replace(/[\/:?#].*$/, "").toLowerCase();
     host = host.replace(/^www\./, "");
     return host;
-  }
-
-  function expandCommand(cmd) {
-    const home = Quickshell.env("HOME") || "";
-    const out = [];
-    for (let i = 0; i < cmd.length; i++) {
-      const arg = String(cmd[i]);
-      if (home.length > 0 && arg.startsWith("~/")) {
-        out.push(home + arg.slice(1));
-      } else {
-        out.push(arg);
-      }
-    }
-    return out;
   }
 
   function extractCommandUrl(command) {
@@ -275,30 +319,11 @@ PanelWindow {
     return "";
   }
 
-  function resolveBookmarkIconSource(icon, cachedMap) {
-    if (!icon) return "";
-    const trimmed = String(icon).trim();
-    if (trimmed.length === 0) return "";
-    if (trimmed.startsWith("favicons/")) {
-      const favId = trimmed.slice("favicons/".length);
-      return (favId.length > 0 && cachedMap && cachedMap[favId])
-        ? ("file://" + root.faviconCacheDir + "/" + favId)
-        : "";
-    }
-    if (trimmed.startsWith("file://")) return trimmed;
-    if (trimmed.startsWith("~/")) {
-      return "file://" + (Quickshell.env("HOME") || "") + trimmed.slice(1);
-    }
-    if (trimmed.startsWith("/")) return "file://" + trimmed;
-    if (trimmed.startsWith("icons/")) return "file://" + root.configDir + "/" + trimmed;
-    return "file://" + Theme.stateDir + "/" + trimmed;
-  }
-
-  function parseBookmarkEntry(entry) {
+  function parseJsonItem(entry) {
     if (!entry || typeof entry !== "object") return null;
     const id = typeof entry.id === "string" ? entry.id.trim() : "";
     const name = typeof entry.name === "string" ? entry.name.trim() : "";
-    const icon = typeof entry.icon === "string" ? entry.icon.trim() : "";
+    const icon = root.normalizeIconPath(entry.icon);
     if (id.length === 0 || name.length === 0 || icon.length === 0) return null;
     if (!Array.isArray(entry.command) || entry.command.length === 0) return null;
     const command = [];
@@ -306,7 +331,7 @@ PanelWindow {
       command.push(String(entry.command[j]));
     }
     const subtitle = typeof entry.subtitle === "string" ? entry.subtitle.trim() : "";
-    const faviconId = icon.startsWith("favicons/") ? icon.slice("favicons/".length) : "";
+    const faviconId = root.extractFaviconId(icon);
     const fetchUrl = root.extractCommandUrl(command);
     return {
       id: id,
@@ -319,35 +344,21 @@ PanelWindow {
     };
   }
 
-  function loadBookmarks(rawText) {
-    try {
-      const parsed = JSON.parse(rawText);
-      if (!Array.isArray(parsed)) return false;
-      const list = [];
-      for (let i = 0; i < parsed.length; i++) {
-        const item = root.parseBookmarkEntry(parsed[i]);
-        if (item) list.push(item);
-      }
-      root.bookmarks = list;
-      root.syncFavicons();
-      return true;
-    } catch (e) {
-      return false;
+  function parseJsonItemsList(rawItems) {
+    const items = [];
+    if (!Array.isArray(rawItems)) return items;
+    for (let i = 0; i < rawItems.length; i++) {
+      const item = root.parseJsonItem(rawItems[i]);
+      if (item) items.push(item);
     }
+    return items;
   }
 
-  function maybeApplySeedBookmarks() {
-    if (!root.stateBookmarksChecked || root.stateBookmarksLoaded || !root.seedBookmarksLoaded) return;
-    if (root.loadBookmarks(root.seedBookmarksRaw)) {
-      root.stateBookmarksLoaded = true;
-      root.saveBookmarks();
-    }
-  }
-
-  function saveBookmarks() {
+  function saveWritableTab(tabId, items) {
+    if (!tabId || !/^[a-zA-Z0-9._-]+$/.test(tabId)) return;
     const serialized = [];
-    for (let i = 0; i < root.bookmarks.length; i++) {
-      const b = root.bookmarks[i];
+    for (let i = 0; i < items.length; i++) {
+      const b = items[i];
       serialized.push({
         id: b.id,
         name: b.name,
@@ -358,125 +369,114 @@ PanelWindow {
     }
     const payload = JSON.stringify(serialized, null, 2);
     const script =
-      "mkdir -p \"$1\" && printf '%s\\n' \"$2\" > \"$1/bookmarks.json.tmp\" && mv -f \"$1/bookmarks.json.tmp\" \"$1/bookmarks.json\"";
-    Quickshell.execDetached(["sh", "-c", script, "qs-bookmarks", Theme.stateDir, payload]);
+      "mkdir -p \"$1\" && printf '%s\\n' \"$3\" > \"$1/$2.json.tmp\" && mv -f \"$1/$2.json.tmp\" \"$1/$2.json\"";
+    Quickshell.execDetached(["sh", "-c", script, "qs-tab-save", Theme.stateDir, tabId, payload]);
   }
 
-  function uniqueBookmarkId(base) {
-    let slug = String(base || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-    if (slug.length === 0) slug = "bookmark";
-    const used = {};
-    for (let i = 0; i < root.bookmarks.length; i++) {
-      used[root.bookmarks[i].id] = true;
-    }
-    if (!used[slug]) return slug;
-    let n = 2;
-    while (used[slug + "-" + n]) n++;
-    return slug + "-" + n;
-  }
+  function loadDiscoveredTabs(rawOutput) {
+    const dataFiles = {};
+    const stateFiles = {};
+    const lines = (rawOutput || "").split("\n");
+    let currentMap = null;
+    let currentName = "";
+    let buffer = [];
 
-  function submitNewBookmark() {
-    if (root.addingBookmark) return;
-    let rawUrl = (bookmarkUrlInput.text || "").trim();
-    if (rawUrl.length === 0) {
-      root.addBookmarkStatus = "Enter a URL";
-      bookmarkUrlInput.forceActiveFocus();
-      return;
-    }
-    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawUrl)) {
-      rawUrl = "https://" + rawUrl;
-    }
-    const host = root.extractHost(rawUrl);
-    if (host.length === 0) {
-      root.addBookmarkStatus = "Invalid URL";
-      bookmarkUrlInput.forceActiveFocus();
-      return;
-    }
-    const rawName = (bookmarkNameInput.text || "").trim();
-    const name = rawName.length > 0 ? rawName : host;
-    const id = root.uniqueBookmarkId(rawName.length > 0 ? rawName : host);
-    const entry = root.parseBookmarkEntry({
-      id: id,
-      name: name,
-      subtitle: host,
-      icon: "favicons/" + id,
-      command: [
-        "sh",
-        "~/.config/quickshell/open-bookmark.sh",
-        rawUrl,
-        host
-      ]
-    });
-    if (!entry) return;
-
-    root.pendingBookmark = entry;
-    root.addingBookmark = true;
-    root.addBookmarkStatus = "Fetching icon...";
-    addBookmarkProc.exec(["sh", root.faviconFetcher, root.faviconCacheDir, entry.faviconId, rawUrl]);
-  }
-
-  function finishAddBookmark(output) {
-    root.mergeCachedFavicons(output);
-    if (root.pendingBookmark) {
-      const next = root.bookmarks.slice();
-      next.push(root.pendingBookmark);
-      root.bookmarks = next;
-      root.saveBookmarks();
-      bookmarkNameInput.text = "";
-      bookmarkUrlInput.text = "";
-      root.addBookmarkStatus = "";
-      root.pendingBookmark = null;
-      root.addingBookmark = false;
-      root.focusSearch();
-    } else {
-      root.addingBookmark = false;
-    }
-  }
-
-  function resolveConfigIcon(icon) {
-    if (!icon) return "";
-    const trimmed = String(icon).trim();
-    if (trimmed.length === 0) return "";
-    if (trimmed.startsWith("file://")) return trimmed;
-    if (trimmed.startsWith("/")) return "file://" + trimmed;
-    return "file://" + root.configDir + "/" + trimmed;
-  }
-
-  function loadPowerActions(rawText) {
-    try {
-      const parsed = JSON.parse(rawText);
-      if (!Array.isArray(parsed)) return;
-      const list = [];
-      for (let i = 0; i < parsed.length; i++) {
-        const entry = parsed[i];
-        if (!entry || typeof entry !== "object") continue;
-        const name = typeof entry.name === "string" ? entry.name.trim() : "";
-        if (name.length === 0) continue;
-        const rawId = (typeof entry.id === "string" && entry.id.trim().length > 0)
-          ? entry.id.trim()
-          : name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-        if (!rawId) continue;
-        const subtitle = typeof entry.subtitle === "string" ? entry.subtitle.trim() : "";
-        const iconSource = root.resolveConfigIcon(entry.icon);
-        const command = [];
-        if (Array.isArray(entry.command)) {
-          for (let j = 0; j < entry.command.length; j++) {
-            command.push(String(entry.command[j]));
-          }
-        }
-        if (command.length === 0) continue;
-        list.push({
-          id: rawId,
-          name: name,
-          subtitle: subtitle,
-          iconSource: iconSource,
-          command: command
-        });
+    function flush() {
+      if (currentMap && currentName.length > 0) {
+        currentMap[currentName] = buffer.join("\n");
       }
-      root.powerActions = list;
-    } catch (e) {
-      // Ignore malformed power-actions file
+      buffer = [];
     }
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line.startsWith("__QS_DATA__:")) {
+        flush();
+        currentMap = dataFiles;
+        currentName = line.slice("__QS_DATA__:".length).trim();
+      } else if (line.startsWith("__QS_STATE__:")) {
+        flush();
+        currentMap = stateFiles;
+        currentName = line.slice("__QS_STATE__:".length).trim();
+      } else if (currentMap) {
+        buffer.push(line);
+      }
+    }
+    flush();
+
+    const discovered = [];
+    const dataNames = Object.keys(dataFiles);
+    for (let i = 0; i < dataNames.length; i++) {
+      const fileName = dataNames[i];
+      let parsed = null;
+      try {
+        parsed = JSON.parse(dataFiles[fileName]);
+      } catch (e) {
+        continue;
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+      const tabId = typeof parsed.id === "string" ? parsed.id.trim() : "";
+      const label = typeof parsed.label === "string" ? parsed.label.trim() : "";
+      if (tabId.length === 0 || label.length === 0 || !Array.isArray(parsed.items)) continue;
+
+      const writable = Boolean(parsed.writable);
+      let items = null;
+      if (writable && stateFiles[tabId + ".json"] !== undefined) {
+        try {
+          const stateParsed = JSON.parse(stateFiles[tabId + ".json"]);
+          if (Array.isArray(stateParsed)) {
+            items = root.parseJsonItemsList(stateParsed);
+          } else if (stateParsed && typeof stateParsed === "object" && Array.isArray(stateParsed.items)) {
+            items = root.parseJsonItemsList(stateParsed.items);
+          }
+        } catch (e) {
+          items = null;
+        }
+      }
+      if (items === null) {
+        items = root.parseJsonItemsList(parsed.items);
+        if (writable) {
+          root.saveWritableTab(tabId, items);
+        }
+      }
+
+      const shortcut = typeof parsed.shortcut === "string" ? parsed.shortcut.trim() : "";
+      const placeholder = (typeof parsed.placeholder === "string" && parsed.placeholder.trim().length > 0)
+        ? parsed.placeholder.trim()
+        : ("Search " + label.toLowerCase() + "...");
+      const accentKey = (typeof parsed.accent === "string" && parsed.accent.trim().length > 0)
+        ? parsed.accent.trim()
+        : "accent";
+      const order = typeof parsed.order === "number" ? parsed.order : 25;
+      const tintIcons = Boolean(parsed.tintIcons);
+      const addMode = typeof parsed.addMode === "string" ? parsed.addMode.trim() : "";
+
+      discovered.push({
+        id: tabId,
+        kind: "json",
+        label: label,
+        shortcut: shortcut,
+        placeholder: placeholder,
+        accentKey: accentKey,
+        order: order,
+        tintIcons: tintIcons,
+        writable: writable,
+        addMode: addMode,
+        items: items
+      });
+    }
+
+    const merged = root.builtinTabs.slice();
+    for (let i = 0; i < discovered.length; i++) {
+      merged.push(discovered[i]);
+    }
+    merged.sort((a, b) => {
+      if (a.order !== b.order) return a.order - b.order;
+      return a.label.localeCompare(b.label);
+    });
+
+    root.tabs = merged;
+    root.syncFavicons();
   }
 
   function mergeCachedFavicons(output) {
@@ -495,10 +495,11 @@ PanelWindow {
     root.cachedFavicons = next;
   }
 
-  function hasMissingFavicons() {
-    for (let i = 0; i < root.bookmarks.length; i++) {
-      const b = root.bookmarks[i];
-      if (b && b.faviconId && b.fetchUrl && !root.cachedFavicons[b.faviconId]) {
+  function tabHasMissingFavicons(tabObj) {
+    if (!tabObj || tabObj.kind !== "json" || !Array.isArray(tabObj.items)) return false;
+    for (let i = 0; i < tabObj.items.length; i++) {
+      const item = tabObj.items[i];
+      if (item && item.faviconId && item.fetchUrl && !root.cachedFavicons[item.faviconId]) {
         return true;
       }
     }
@@ -508,11 +509,17 @@ PanelWindow {
   function syncFavicons() {
     if (faviconSyncProc.running) return;
     const cmd = ["sh", root.faviconFetcher, root.faviconCacheDir];
-    for (let i = 0; i < root.bookmarks.length; i++) {
-      const b = root.bookmarks[i];
-      if (b && b.faviconId) {
-        cmd.push(b.faviconId);
-        cmd.push(b.fetchUrl || "");
+    const seen = {};
+    for (let t = 0; t < root.tabs.length; t++) {
+      const tabObj = root.tabs[t];
+      if (!tabObj || tabObj.kind !== "json" || !Array.isArray(tabObj.items)) continue;
+      for (let i = 0; i < tabObj.items.length; i++) {
+        const item = tabObj.items[i];
+        if (item && item.faviconId && !seen[item.faviconId]) {
+          seen[item.faviconId] = true;
+          cmd.push(item.faviconId);
+          cmd.push(item.fetchUrl || "");
+        }
       }
     }
     if (cmd.length > 3) {
@@ -520,10 +527,98 @@ PanelWindow {
     }
   }
 
-  function switchTab(tab) {
-    root.activeTab = ((tab % root.tabCount) + root.tabCount) % root.tabCount;
+  function uniqueItemId(items, base) {
+    let slug = String(base || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+    if (slug.length === 0) slug = "item";
+    const used = {};
+    for (let i = 0; i < items.length; i++) {
+      used[items[i].id] = true;
+    }
+    if (!used[slug]) return slug;
+    let n = 2;
+    while (used[slug + "-" + n]) n++;
+    return slug + "-" + n;
+  }
+
+  function submitNewBookmark() {
+    if (root.addingBookmark) return;
+    const tabObj = root.activeTabObj;
+    if (!tabObj || tabObj.kind !== "json" || !tabObj.writable) return;
+
+    let rawUrl = (bookmarkUrlInput.text || "").trim();
+    if (rawUrl.length === 0) {
+      root.addBookmarkStatus = "Enter a URL";
+      bookmarkUrlInput.forceActiveFocus();
+      return;
+    }
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawUrl)) {
+      rawUrl = "https://" + rawUrl;
+    }
+    const host = root.extractHost(rawUrl);
+    if (host.length === 0) {
+      root.addBookmarkStatus = "Invalid URL";
+      bookmarkUrlInput.forceActiveFocus();
+      return;
+    }
+    const rawName = (bookmarkNameInput.text || "").trim();
+    const name = rawName.length > 0 ? rawName : host;
+    const id = root.uniqueItemId(tabObj.items || [], rawName.length > 0 ? rawName : host);
+    const entry = root.parseJsonItem({
+      id: id,
+      name: name,
+      subtitle: host,
+      icon: "~/.local/state/quickshell/favicons/" + id,
+      command: [
+        "sh",
+        "~/.config/quickshell/open-bookmark.sh",
+        rawUrl,
+        host
+      ]
+    });
+    if (!entry) return;
+
+    root.pendingBookmark = entry;
+    root.pendingBookmarkTabId = tabObj.id;
+    root.addingBookmark = true;
+    root.addBookmarkStatus = "Fetching icon...";
+    addBookmarkProc.exec(["sh", root.faviconFetcher, root.faviconCacheDir, entry.faviconId, rawUrl]);
+  }
+
+  function finishAddBookmark(output) {
+    root.mergeCachedFavicons(output);
+    if (root.pendingBookmark && root.pendingBookmarkTabId.length > 0) {
+      const targetTabId = root.pendingBookmarkTabId;
+      const nextTabs = [];
+      for (let i = 0; i < root.tabs.length; i++) {
+        const t = root.tabs[i];
+        if (t.id === targetTabId && t.kind === "json") {
+          const nextItems = t.items.slice();
+          nextItems.push(root.pendingBookmark);
+          root.saveWritableTab(targetTabId, nextItems);
+          nextTabs.push(Object.assign({}, t, { items: nextItems }));
+        } else {
+          nextTabs.push(t);
+        }
+      }
+      root.tabs = nextTabs;
+      bookmarkNameInput.text = "";
+      bookmarkUrlInput.text = "";
+      root.addBookmarkStatus = "";
+      root.pendingBookmark = null;
+      root.pendingBookmarkTabId = "";
+      root.addingBookmark = false;
+      root.focusSearch();
+    } else {
+      root.pendingBookmark = null;
+      root.pendingBookmarkTabId = "";
+      root.addingBookmark = false;
+    }
+  }
+
+  function switchTabById(tabId) {
+    root.activeTabId = tabId;
     root.addBookmarkStatus = "";
-    if (root.activeTab === 1 && root.hasMissingFavicons()) {
+    if (root.tabHasMissingFavicons(root.activeTabObj)) {
       root.syncFavicons();
     }
     root.query = "";
@@ -535,12 +630,19 @@ PanelWindow {
     }
   }
 
-  function cycleTab(delta) {
-    root.switchTab(root.activeTab + delta);
+  function switchTab(index) {
+    const count = root.tabs.length;
+    if (count === 0) return;
+    const wrapped = ((index % count) + count) % count;
+    root.switchTabById(root.tabs[wrapped].id);
   }
 
-  function show(tab) {
-    const targetTab = (tab >= 0 && tab < root.tabCount) ? tab : 0;
+  function cycleTab(delta) {
+    root.switchTab(root.activeTabIndex + delta);
+  }
+
+  function showTab(tabId) {
+    const targetId = (typeof tabId === "string" && tabId.length > 0) ? tabId : "apps";
     const focused = Hyprland.focusedMonitor;
     if (focused) {
       const screens = Quickshell.screens;
@@ -554,8 +656,8 @@ PanelWindow {
     root.query = "";
     searchInput.text = "";
     root.addBookmarkStatus = "";
-    root.activeTab = targetTab;
-    if (root.activeTab === 1 && root.hasMissingFavicons()) {
+    root.activeTabId = targetId;
+    if (root.tabHasMissingFavicons(root.activeTabObj)) {
       root.syncFavicons();
     }
     root.refreshSortUsage();
@@ -564,49 +666,64 @@ PanelWindow {
     root.focusSearch();
   }
 
+  function show(tab) {
+    if (typeof tab === "string") {
+      root.showTab(tab);
+      return;
+    }
+    const idx = (tab >= 0 && tab < root.tabs.length) ? tab : 0;
+    root.showTab(root.tabs.length > 0 ? root.tabs[idx].id : "apps");
+  }
+
   function hide() {
     root.shown = false;
   }
 
-  function toggleTab(tab) {
-    const targetTab = (tab >= 0 && tab < root.tabCount) ? tab : 0;
-    if (root.shown && root.activeTab === targetTab) {
+  function toggleTabById(tabId) {
+    const targetId = (typeof tabId === "string" && tabId.length > 0) ? tabId : "apps";
+    if (root.shown && root.activeTabId === targetId) {
       root.hide();
     } else if (root.shown) {
-      root.switchTab(targetTab);
+      root.switchTabById(targetId);
     } else {
-      root.show(targetTab);
+      root.showTab(targetId);
     }
   }
 
+  function toggleTab(tab) {
+    if (typeof tab === "string") {
+      root.toggleTabById(tab);
+      return;
+    }
+    const idx = (tab >= 0 && tab < root.tabs.length) ? tab : 0;
+    root.toggleTabById(root.tabs.length > 0 ? root.tabs[idx].id : "apps");
+  }
+
   function toggle() {
-    root.toggleTab(0);
+    root.toggleTabById("apps");
   }
 
   function toggleBookmarks() {
-    root.toggleTab(1);
+    root.toggleTabById("bookmarks");
   }
 
   function toggleThemes() {
-    root.toggleTab(2);
+    root.toggleTabById("themes");
   }
 
   function togglePower() {
-    root.toggleTab(3);
+    root.toggleTabById("power");
   }
 
   function moveSelection(delta) {
     let list = appList;
     let count = root.filteredApps.length;
-    if (root.activeTab === 1) {
-      list = bookmarkList;
-      count = root.filteredBookmarks.length;
-    } else if (root.activeTab === 2) {
+    if (root.activeTabKind === "themes") {
       list = themeList;
       count = root.filteredThemes.length;
-    } else if (root.activeTab === 3) {
-      list = powerList;
-      count = root.filteredPowerActions.length;
+    } else if (root.activeTabKind === "json") {
+      list = jsonList;
+      count = root.filteredJsonItems.length;
     }
     if (count === 0) return;
     let next = list.currentIndex + delta;
@@ -617,29 +734,29 @@ PanelWindow {
   }
 
   function activateSelected() {
-    if (root.activeTab === 0) {
-      root.launchSelected();
-    } else if (root.activeTab === 1) {
-      root.openSelectedBookmark();
-    } else if (root.activeTab === 2) {
+    if (root.activeTabKind === "themes") {
       root.applySelectedTheme();
-    } else if (root.activeTab === 3) {
-      root.runSelectedPower();
+    } else if (root.activeTabKind === "json") {
+      root.runSelectedJsonItem();
+    } else {
+      root.launchSelected();
     }
   }
 
-  function openBookmark(entry) {
+  function runJsonItem(tabId, entry) {
     if (!entry || !Array.isArray(entry.command) || entry.command.length === 0) return;
-    root.recordUsage("bookmarks", entry.id || entry.name);
+    root.recordUsage(tabId, entry.id || entry.name);
     root.hide();
     Quickshell.execDetached(root.expandCommand(entry.command));
   }
 
-  function openSelectedBookmark() {
-    const items = root.filteredBookmarks;
+  function runSelectedJsonItem() {
+    const tabObj = root.activeTabObj;
+    if (!tabObj || tabObj.kind !== "json") return;
+    const items = root.filteredJsonItems;
     if (items.length === 0) return;
-    const idx = Math.max(0, Math.min(bookmarkList.currentIndex, items.length - 1));
-    root.openBookmark(items[idx]);
+    const idx = Math.max(0, Math.min(jsonList.currentIndex, items.length - 1));
+    root.runJsonItem(tabObj.id, items[idx]);
   }
 
   function selectTheme(themeId) {
@@ -653,20 +770,6 @@ PanelWindow {
     if (themes.length === 0) return;
     const idx = Math.max(0, Math.min(themeList.currentIndex, themes.length - 1));
     root.selectTheme(themes[idx].id);
-  }
-
-  function runPowerAction(entry) {
-    if (!entry || !Array.isArray(entry.command) || entry.command.length === 0) return;
-    root.recordUsage("power", entry.id || entry.name);
-    root.hide();
-    Quickshell.execDetached(root.expandCommand(entry.command));
-  }
-
-  function runSelectedPower() {
-    const actions = root.filteredPowerActions;
-    if (actions.length === 0) return;
-    const idx = Math.max(0, Math.min(powerList.currentIndex, actions.length - 1));
-    root.runPowerAction(actions[idx]);
   }
 
   function launch(entry) {
@@ -770,20 +873,22 @@ PanelWindow {
     return result;
   }
 
-  readonly property var filteredBookmarks: {
+  readonly property var filteredJsonItems: {
+    const tabObj = root.activeTabObj;
+    if (!tabObj || tabObj.kind !== "json" || !Array.isArray(tabObj.items)) return [];
     const q = root.query.trim().toLowerCase();
-    const all = root.bookmarks;
-    const usageMap = root.sortUsage.bookmarks;
+    const all = tabObj.items;
+    const usageMap = root.sortUsage[tabObj.id];
     const now = root.sortNow;
     const scored = [];
 
     for (let i = 0; i < all.length; i++) {
-      const bookmark = all[i];
-      const name = (bookmark.name || "").toLowerCase();
-      const id = (bookmark.id || "").toLowerCase();
-      const subtitle = (bookmark.subtitle || "").toLowerCase();
-      const commandText = Array.isArray(bookmark.command) ? bookmark.command.join(" ").toLowerCase() : "";
-      const freq = root.entryFrecency(usageMap, bookmark.id || bookmark.name, now);
+      const item = all[i];
+      const name = (item.name || "").toLowerCase();
+      const id = (item.id || "").toLowerCase();
+      const subtitle = (item.subtitle || "").toLowerCase();
+      const commandText = Array.isArray(item.command) ? item.command.join(" ").toLowerCase() : "";
+      const freq = root.entryFrecency(usageMap, item.id || item.name, now);
 
       let rank = -1;
       if (q.length === 0) {
@@ -798,7 +903,7 @@ PanelWindow {
 
       if (rank !== -1) {
         scored.push({
-          bookmark: bookmark,
+          item: item,
           rank: rank,
           score: freq.score,
           lastUsed: freq.lastUsed,
@@ -816,7 +921,7 @@ PanelWindow {
 
     const result = [];
     for (let i = 0; i < scored.length; i++) {
-      result.push(scored[i].bookmark);
+      result.push(scored[i].item);
     }
     return result;
   }
@@ -871,78 +976,22 @@ PanelWindow {
     return result;
   }
 
-  readonly property var filteredPowerActions: {
-    const q = root.query.trim().toLowerCase();
-    const all = root.powerActions;
-    const usageMap = root.sortUsage.power;
-    const now = root.sortNow;
-    const scored = [];
-
-    for (let i = 0; i < all.length; i++) {
-      const action = all[i];
-      const name = (action.name || "").toLowerCase();
-      const id = (action.id || "").toLowerCase();
-      const subtitle = (action.subtitle || "").toLowerCase();
-      const freq = root.entryFrecency(usageMap, action.id, now);
-
-      let rank = -1;
-      if (q.length === 0) {
-        rank = 0;
-      } else if (name.startsWith(q) || id.startsWith(q)) {
-        rank = 0;
-      } else if (name.indexOf(q) !== -1 || id.indexOf(q) !== -1) {
-        rank = 1;
-      } else if (subtitle.indexOf(q) !== -1) {
-        rank = 2;
-      }
-
-      if (rank !== -1) {
-        scored.push({
-          action: action,
-          rank: rank,
-          score: freq.score,
-          lastUsed: freq.lastUsed,
-          order: i
-        });
-      }
-    }
-
-    scored.sort((a, b) => {
-      if (a.rank !== b.rank) return a.rank - b.rank;
-      if (a.score !== b.score) return b.score - a.score;
-      if (a.lastUsed !== b.lastUsed) return b.lastUsed - a.lastUsed;
-      return a.order - b.order;
-    });
-
-    const result = [];
-    for (let i = 0; i < scored.length; i++) {
-      result.push(scored[i].action);
-    }
-    return result;
-  }
-
   onFilteredAppsChanged: {
     if (!appList) return;
     appList.currentIndex = 0;
     appList.positionViewAtBeginning();
   }
 
-  onFilteredBookmarksChanged: {
-    if (!bookmarkList) return;
-    bookmarkList.currentIndex = 0;
-    bookmarkList.positionViewAtBeginning();
+  onFilteredJsonItemsChanged: {
+    if (!jsonList) return;
+    jsonList.currentIndex = 0;
+    jsonList.positionViewAtBeginning();
   }
 
   onFilteredThemesChanged: {
     if (!themeList) return;
     themeList.currentIndex = 0;
     themeList.positionViewAtBeginning();
-  }
-
-  onFilteredPowerActionsChanged: {
-    if (!powerList) return;
-    powerList.currentIndex = 0;
-    powerList.positionViewAtBeginning();
   }
 
   visible: root.shown
@@ -988,7 +1037,7 @@ PanelWindow {
       anchors.margins: 12
       spacing: 10
 
-      // Tab bar
+      // Dynamic tab bar
       RowLayout {
         Layout.fillWidth: true
         spacing: 8
@@ -996,6 +1045,7 @@ PanelWindow {
         Rectangle {
           Layout.preferredHeight: 44
           Layout.preferredWidth: tabRow.implicitWidth + 8
+          Layout.maximumWidth: parent.width
           radius: Theme.radius
           color: Theme.surface
           border.width: 1
@@ -1007,23 +1057,19 @@ PanelWindow {
             spacing: 4
 
             Repeater {
-              model: [
-                { label: "Apps", shortcut: "Super+Space", tabIndex: 0 },
-                { label: "Bookmarks", shortcut: "Super+B", tabIndex: 1 },
-                { label: "Themes", shortcut: "Super+T", tabIndex: 2 },
-                { label: "Power", shortcut: "Super+P", tabIndex: 3 }
-              ]
+              model: root.tabs
 
               delegate: Rectangle {
                 id: tabPill
                 required property var modelData
-                readonly property bool isCurrent: root.activeTab === modelData.tabIndex
+                readonly property bool isCurrent: root.activeTabObj !== null && root.activeTabObj.id === modelData.id
+                readonly property color pillAccent: root.resolveAccentColor(modelData.accentKey)
 
                 width: Math.max(70, tabContent.implicitWidth + 18)
                 height: 36
                 radius: Math.max(0, Theme.radius - 2)
                 color: {
-                  if (isCurrent) return modelData.tabIndex === 3 ? Theme.danger : Theme.accent;
+                  if (isCurrent) return pillAccent;
                   if (tabMouse.containsMouse) return Theme.surfaceHover;
                   return "transparent";
                 }
@@ -1049,6 +1095,7 @@ PanelWindow {
 
                   Text {
                     anchors.horizontalCenter: parent.horizontalCenter
+                    visible: tabPill.modelData.shortcut.length > 0
                     text: tabPill.modelData.shortcut
                     color: tabPill.isCurrent ? Theme.accentText : Theme.textDim
                     opacity: tabPill.isCurrent ? 0.75 : 1.0
@@ -1061,7 +1108,7 @@ PanelWindow {
                   anchors.fill: parent
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
-                  onClicked: root.switchTab(tabPill.modelData.tabIndex)
+                  onClicked: root.switchTabById(tabPill.modelData.id)
                 }
               }
             }
@@ -1073,6 +1120,7 @@ PanelWindow {
         }
 
         Text {
+          visible: root.tabs.length <= 4
           text: "Tab to switch"
           color: Theme.textDim
           font.pixelSize: Theme.fontSizeSmall - 1
@@ -1161,12 +1209,12 @@ PanelWindow {
         }
       }
 
-      // Tab 0: Apps
+      // Built-in view: Apps
       ListView {
         id: appList
         Layout.fillWidth: true
         Layout.fillHeight: true
-        visible: root.activeTab === 0
+        visible: root.activeTabKind === "apps"
         clip: true
         spacing: 4
         currentIndex: 0
@@ -1279,16 +1327,170 @@ PanelWindow {
         }
       }
 
-      // Tab 1: Bookmarks
-      ColumnLayout {
-        id: bookmarksTab
+      // Built-in view: Themes
+      ListView {
+        id: themeList
         Layout.fillWidth: true
         Layout.fillHeight: true
-        visible: root.activeTab === 1
+        visible: root.activeTabKind === "themes"
+        clip: true
+        spacing: 6
+        currentIndex: 0
+        highlightFollowsCurrentItem: true
+        boundsBehavior: Flickable.StopAtBounds
+        model: root.filteredThemes
+
+        delegate: Rectangle {
+          id: themeRow
+          required property var modelData
+          required property int index
+
+          readonly property bool isActive: Theme.currentId === modelData.id
+          readonly property bool selected: themeList.currentIndex === index
+
+          width: themeList.width
+          height: 54
+          radius: Theme.radius
+          color: {
+            if (selected) return Theme.surfaceHover;
+            if (themeMouse.containsMouse || isActive) return Theme.surface;
+            return "transparent";
+          }
+          border.width: isActive ? 1 : 0
+          border.color: Theme.accent
+
+          Behavior on color {
+            ColorAnimation {
+              duration: 120
+            }
+          }
+
+          Rectangle {
+            visible: themeRow.selected || themeRow.isActive
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: 26
+            radius: Math.min(2, Theme.radius)
+            color: themeRow.modelData.accent
+          }
+
+          RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 14
+            anchors.rightMargin: 12
+            spacing: 12
+
+            // Mini palette preview card
+            Rectangle {
+              Layout.preferredWidth: 74
+              Layout.preferredHeight: 34
+              Layout.alignment: Qt.AlignVCenter
+              radius: Math.min(6, themeRow.modelData.radius)
+              color: themeRow.modelData.kittyBg
+              border.width: 1
+              border.color: themeRow.modelData.border
+
+              Row {
+                anchors.centerIn: parent
+                spacing: 4
+
+                Repeater {
+                  model: [
+                    themeRow.modelData.surface,
+                    themeRow.modelData.accent,
+                    themeRow.modelData.success,
+                    themeRow.modelData.warning,
+                    themeRow.modelData.danger
+                  ]
+
+                  delegate: Rectangle {
+                    required property color modelData
+                    width: 10
+                    height: 18
+                    radius: Math.min(3, themeRow.modelData.radius)
+                    color: modelData
+                  }
+                }
+              }
+            }
+
+            ColumnLayout {
+              Layout.fillWidth: true
+              Layout.alignment: Qt.AlignVCenter
+              spacing: 2
+
+              Text {
+                Layout.fillWidth: true
+                text: themeRow.modelData.name
+                color: Theme.text
+                font.pixelSize: Theme.fontSize
+                font.weight: (themeRow.isActive || themeRow.selected) ? Font.DemiBold : Font.Normal
+                elide: Text.ElideRight
+                maximumLineCount: 1
+              }
+
+              Text {
+                Layout.fillWidth: true
+                text: themeRow.modelData.tagline
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSizeSmall - 1
+                elide: Text.ElideRight
+                maximumLineCount: 1
+              }
+            }
+
+            Rectangle {
+              visible: themeRow.isActive
+              Layout.preferredWidth: activeLabel.implicitWidth + 14
+              Layout.preferredHeight: 22
+              Layout.alignment: Qt.AlignVCenter
+              radius: Math.max(0, Theme.radius - 2)
+              color: Theme.accent
+
+              Text {
+                id: activeLabel
+                anchors.centerIn: parent
+                text: "Active"
+                color: Theme.accentText
+                font.pixelSize: Theme.fontSizeSmall - 1
+                font.weight: Font.DemiBold
+              }
+            }
+          }
+
+          MouseArea {
+            id: themeMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+              themeList.currentIndex = themeRow.index;
+              root.selectTheme(themeRow.modelData.id);
+              searchInput.forceActiveFocus();
+            }
+          }
+        }
+
+        Text {
+          anchors.centerIn: parent
+          visible: themeList.count === 0
+          text: "No matching themes"
+          color: Theme.textMuted
+          font.pixelSize: Theme.fontSize
+        }
+      }
+
+      // Generic view for all auto-discovered JSON tabs (Bookmarks, Power, etc.)
+      ColumnLayout {
+        id: jsonTab
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        visible: root.activeTabKind === "json"
         spacing: 8
 
         ListView {
-          id: bookmarkList
+          id: jsonList
           Layout.fillWidth: true
           Layout.fillHeight: true
           clip: true
@@ -1296,21 +1498,24 @@ PanelWindow {
           currentIndex: 0
           highlightFollowsCurrentItem: true
           boundsBehavior: Flickable.StopAtBounds
-          model: root.filteredBookmarks
+          model: root.filteredJsonItems
 
           delegate: Rectangle {
-            id: bookmarkRow
+            id: itemRow
             required property var modelData
             required property int index
 
-            readonly property bool selected: bookmarkList.currentIndex === index
+            readonly property bool selected: jsonList.currentIndex === index
+            readonly property bool tintIcon: Boolean(root.activeTabObj && root.activeTabObj.tintIcons)
+            readonly property bool isBookmarkMode: Boolean(root.activeTabObj && root.activeTabObj.addMode === "bookmark")
+            readonly property string iconSource: root.resolveUnifiedIconSource(modelData.icon, root.cachedFavicons)
 
-            width: bookmarkList.width
+            width: jsonList.width
             height: 54
             radius: Theme.radius
             color: {
               if (selected) return Theme.surfaceHover;
-              if (bookmarkMouse.containsMouse) return Theme.surface;
+              if (itemMouse.containsMouse) return Theme.surface;
               return "transparent";
             }
 
@@ -1321,13 +1526,13 @@ PanelWindow {
             }
 
             Rectangle {
-              visible: bookmarkRow.selected
+              visible: itemRow.selected
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
               width: 3
               height: 26
               radius: Math.min(2, Theme.radius)
-              color: Theme.accent
+              color: root.tabAccent
             }
 
             RowLayout {
@@ -1341,10 +1546,10 @@ PanelWindow {
                 Layout.preferredHeight: 34
                 Layout.alignment: Qt.AlignVCenter
                 radius: Theme.radius
-                color: bookmarkRow.selected ? Theme.bg : Theme.surface
+                color: itemRow.selected ? Theme.bg : Theme.surface
 
                 Image {
-                  id: bookmarkFavicon
+                  id: itemIconImg
                   anchors.centerIn: parent
                   width: 20
                   height: 20
@@ -1355,16 +1560,34 @@ PanelWindow {
                   mipmap: true
                   asynchronous: true
                   cache: true
-                  source: root.resolveBookmarkIconSource(bookmarkRow.modelData.icon, root.cachedFavicons)
-                  visible: status === Image.Ready
+                  source: itemRow.iconSource
+                  visible: status === Image.Ready && !itemRow.tintIcon
+                }
+
+                MultiEffect {
+                  anchors.fill: itemIconImg
+                  source: itemIconImg
+                  visible: itemIconImg.status === Image.Ready && itemRow.tintIcon
+                  brightness: 1.0
+                  colorization: 1.0
+                  colorizationColor: (itemRow.selected || itemMouse.containsMouse) ? root.tabAccent : Theme.textMuted
                 }
 
                 BookmarkIcon {
                   anchors.centerIn: parent
                   width: 20
                   height: 20
-                  visible: bookmarkFavicon.status !== Image.Ready
-                  strokeColor: (bookmarkRow.selected || bookmarkMouse.containsMouse) ? Theme.accent : Theme.textMuted
+                  visible: itemIconImg.status !== Image.Ready && itemRow.isBookmarkMode
+                  strokeColor: (itemRow.selected || itemMouse.containsMouse) ? root.tabAccent : Theme.textMuted
+                }
+
+                Text {
+                  anchors.centerIn: parent
+                  visible: itemIconImg.status !== Image.Ready && !itemRow.isBookmarkMode
+                  text: (itemRow.modelData.name || "?").charAt(0).toUpperCase()
+                  color: (itemRow.selected || itemMouse.containsMouse) ? root.tabAccent : Theme.textMuted
+                  font.pixelSize: Theme.fontSizeSmall
+                  font.bold: true
                 }
               }
 
@@ -1375,17 +1598,18 @@ PanelWindow {
 
                 Text {
                   Layout.fillWidth: true
-                  text: bookmarkRow.modelData.name
+                  text: itemRow.modelData.name
                   color: Theme.text
                   font.pixelSize: Theme.fontSize
-                  font.weight: bookmarkRow.selected ? Font.DemiBold : Font.Normal
+                  font.weight: itemRow.selected ? Font.DemiBold : Font.Normal
                   elide: Text.ElideRight
                   maximumLineCount: 1
                 }
 
                 Text {
                   Layout.fillWidth: true
-                  text: bookmarkRow.modelData.subtitle
+                  visible: itemRow.modelData.subtitle.length > 0
+                  text: itemRow.modelData.subtitle
                   color: Theme.textMuted
                   font.pixelSize: Theme.fontSizeSmall - 1
                   elide: Text.ElideRight
@@ -1395,27 +1619,32 @@ PanelWindow {
             }
 
             MouseArea {
-              id: bookmarkMouse
+              id: itemMouse
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onClicked: root.openBookmark(bookmarkRow.modelData)
+              onClicked: {
+                if (root.activeTabObj) {
+                  root.runJsonItem(root.activeTabObj.id, itemRow.modelData);
+                }
+              }
             }
           }
 
           Text {
             anchors.centerIn: parent
-            visible: bookmarkList.count === 0
-            text: "No matching bookmarks"
+            visible: jsonList.count === 0
+            text: "No matching " + (root.activeTabObj ? root.activeTabObj.label.toLowerCase() : "items")
             color: Theme.textMuted
             font.pixelSize: Theme.fontSize
           }
         }
 
-        // Always-visible Add bookmark bar
+        // Always-visible Add bookmark bar (shown on tabs with addMode: "bookmark")
         Rectangle {
           Layout.fillWidth: true
           Layout.preferredHeight: 64
+          visible: Boolean(root.activeTabObj && root.activeTabObj.writable && root.activeTabObj.addMode === "bookmark")
           radius: Theme.radius
           color: Theme.surface
           border.width: 1
@@ -1600,295 +1829,6 @@ PanelWindow {
               }
             }
           }
-        }
-      }
-
-      // Tab 2: Themes
-      ListView {
-        id: themeList
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        visible: root.activeTab === 2
-        clip: true
-        spacing: 6
-        currentIndex: 0
-        highlightFollowsCurrentItem: true
-        boundsBehavior: Flickable.StopAtBounds
-        model: root.filteredThemes
-
-        delegate: Rectangle {
-          id: themeRow
-          required property var modelData
-          required property int index
-
-          readonly property bool isActive: Theme.currentId === modelData.id
-          readonly property bool selected: themeList.currentIndex === index
-
-          width: themeList.width
-          height: 54
-          radius: Theme.radius
-          color: {
-            if (selected) return Theme.surfaceHover;
-            if (themeMouse.containsMouse || isActive) return Theme.surface;
-            return "transparent";
-          }
-          border.width: isActive ? 1 : 0
-          border.color: Theme.accent
-
-          Behavior on color {
-            ColorAnimation {
-              duration: 120
-            }
-          }
-
-          Rectangle {
-            visible: themeRow.selected || themeRow.isActive
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: 3
-            height: 26
-            radius: Math.min(2, Theme.radius)
-            color: themeRow.modelData.accent
-          }
-
-          RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 12
-            spacing: 12
-
-            // Mini palette preview card
-            Rectangle {
-              Layout.preferredWidth: 74
-              Layout.preferredHeight: 34
-              Layout.alignment: Qt.AlignVCenter
-              radius: Math.min(6, themeRow.modelData.radius)
-              color: themeRow.modelData.kittyBg
-              border.width: 1
-              border.color: themeRow.modelData.border
-
-              Row {
-                anchors.centerIn: parent
-                spacing: 4
-
-                Repeater {
-                  model: [
-                    themeRow.modelData.surface,
-                    themeRow.modelData.accent,
-                    themeRow.modelData.success,
-                    themeRow.modelData.warning,
-                    themeRow.modelData.danger
-                  ]
-
-                  delegate: Rectangle {
-                    required property color modelData
-                    width: 10
-                    height: 18
-                    radius: Math.min(3, themeRow.modelData.radius)
-                    color: modelData
-                  }
-                }
-              }
-            }
-
-            ColumnLayout {
-              Layout.fillWidth: true
-              Layout.alignment: Qt.AlignVCenter
-              spacing: 2
-
-              Text {
-                Layout.fillWidth: true
-                text: themeRow.modelData.name
-                color: Theme.text
-                font.pixelSize: Theme.fontSize
-                font.weight: (themeRow.isActive || themeRow.selected) ? Font.DemiBold : Font.Normal
-                elide: Text.ElideRight
-                maximumLineCount: 1
-              }
-
-              Text {
-                Layout.fillWidth: true
-                text: themeRow.modelData.tagline
-                color: Theme.textMuted
-                font.pixelSize: Theme.fontSizeSmall - 1
-                elide: Text.ElideRight
-                maximumLineCount: 1
-              }
-            }
-
-            Rectangle {
-              visible: themeRow.isActive
-              Layout.preferredWidth: activeLabel.implicitWidth + 14
-              Layout.preferredHeight: 22
-              Layout.alignment: Qt.AlignVCenter
-              radius: Math.max(0, Theme.radius - 2)
-              color: Theme.accent
-
-              Text {
-                id: activeLabel
-                anchors.centerIn: parent
-                text: "Active"
-                color: Theme.accentText
-                font.pixelSize: Theme.fontSizeSmall - 1
-                font.weight: Font.DemiBold
-              }
-            }
-          }
-
-          MouseArea {
-            id: themeMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-              themeList.currentIndex = themeRow.index;
-              root.selectTheme(themeRow.modelData.id);
-              searchInput.forceActiveFocus();
-            }
-          }
-        }
-
-        Text {
-          anchors.centerIn: parent
-          visible: themeList.count === 0
-          text: "No matching themes"
-          color: Theme.textMuted
-          font.pixelSize: Theme.fontSize
-        }
-      }
-
-      // Tab 3: Power
-      ListView {
-        id: powerList
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        visible: root.activeTab === 3
-        clip: true
-        spacing: 6
-        currentIndex: 0
-        highlightFollowsCurrentItem: true
-        boundsBehavior: Flickable.StopAtBounds
-        model: root.filteredPowerActions
-
-        delegate: Rectangle {
-          id: powerRow
-          required property var modelData
-          required property int index
-
-          readonly property bool selected: powerList.currentIndex === index
-
-          width: powerList.width
-          height: 54
-          radius: Theme.radius
-          color: {
-            if (selected) return Theme.surfaceHover;
-            if (powerMouse.containsMouse) return Theme.surface;
-            return "transparent";
-          }
-
-          Behavior on color {
-            ColorAnimation {
-              duration: 120
-            }
-          }
-
-          Rectangle {
-            visible: powerRow.selected
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: 3
-            height: 26
-            radius: Math.min(2, Theme.radius)
-            color: Theme.danger
-          }
-
-          RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 12
-            spacing: 12
-
-            Rectangle {
-              Layout.preferredWidth: 34
-              Layout.preferredHeight: 34
-              Layout.alignment: Qt.AlignVCenter
-              radius: Theme.radius
-              color: powerRow.selected ? Theme.bg : Theme.surface
-
-              Image {
-                id: powerIconImg
-                anchors.centerIn: parent
-                width: 20
-                height: 20
-                sourceSize.width: 40
-                sourceSize.height: 40
-                fillMode: Image.PreserveAspectFit
-                smooth: true
-                mipmap: true
-                visible: false
-                source: powerRow.modelData.iconSource || ""
-              }
-
-              MultiEffect {
-                anchors.fill: powerIconImg
-                source: powerIconImg
-                visible: powerIconImg.status === Image.Ready
-                brightness: 1.0
-                colorization: 1.0
-                colorizationColor: (powerRow.selected || powerMouse.containsMouse) ? Theme.danger : Theme.textMuted
-              }
-
-              Text {
-                anchors.centerIn: parent
-                visible: powerIconImg.status !== Image.Ready
-                text: (powerRow.modelData.name || "?").charAt(0).toUpperCase()
-                color: (powerRow.selected || powerMouse.containsMouse) ? Theme.danger : Theme.textMuted
-                font.pixelSize: Theme.fontSizeSmall
-                font.bold: true
-              }
-            }
-
-            ColumnLayout {
-              Layout.fillWidth: true
-              Layout.alignment: Qt.AlignVCenter
-              spacing: 2
-
-              Text {
-                Layout.fillWidth: true
-                text: powerRow.modelData.name
-                color: Theme.text
-                font.pixelSize: Theme.fontSize
-                font.weight: powerRow.selected ? Font.DemiBold : Font.Normal
-                elide: Text.ElideRight
-                maximumLineCount: 1
-              }
-
-              Text {
-                Layout.fillWidth: true
-                text: powerRow.modelData.subtitle
-                color: Theme.textMuted
-                font.pixelSize: Theme.fontSizeSmall - 1
-                elide: Text.ElideRight
-                maximumLineCount: 1
-              }
-            }
-          }
-
-          MouseArea {
-            id: powerMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.runPowerAction(powerRow.modelData)
-          }
-        }
-
-        Text {
-          anchors.centerIn: parent
-          visible: powerList.count === 0
-          text: "No matching power actions"
-          color: Theme.textMuted
-          font.pixelSize: Theme.fontSize
         }
       }
     }
