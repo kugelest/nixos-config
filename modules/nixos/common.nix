@@ -12,6 +12,9 @@
   i18n.defaultLocale = "en_US.UTF-8";
   console.keyMap = "de";
 
+  # Allow unfree packages
+  nixpkgs.config.allowUnfree = lib.mkDefault true;
+
   users.users.stefan = {
     isNormalUser = true;
     description = "stefan";

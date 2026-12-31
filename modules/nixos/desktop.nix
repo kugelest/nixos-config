@@ -40,9 +40,6 @@
   services.fwupd.enable = true;
   services.upower.enable = true;
 
-  # Allow unfree packages
-  nixpkgs.config.allowUnfree = true;
-
   environment.systemPackages = with pkgs; [
     lm_sensors
     kitty
