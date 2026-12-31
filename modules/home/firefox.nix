@@ -65,6 +65,14 @@ in
       DisableTelemetry = true;
       DisableFormHistory = true;
       DisablePasswordReveal = true;
+      TranslateEnabled = false;
+
+      Preferences = {
+        "browser.translations.automaticallyPopup" = {
+          Value = false;
+          Status = "locked";
+        };
+      };
 
       # Access Restrictions
       BlockAboutConfig = false;
@@ -157,6 +165,7 @@ in
         "browser.link.open_newwindow" = 3;
         "browser.link.open_newwindow.override.external" = 3;
         "browser.translations.enable" = false;
+        "browser.translations.automaticallyPopup" = false;
         "layout.css.prefers-color-scheme.content-override" = 0; # 0=dark,1=light,2=system
         "ui.systemUsesDarkTheme" = 1;
       };
