@@ -19,6 +19,7 @@ PanelWindow {
 
   readonly property string tabLoaderScript: Theme.configDir + "/load-tabs.sh"
   readonly property string faviconFetcher: Theme.configDir + "/fetch-favicons.sh"
+  readonly property string bookmarkFetcher: Theme.configDir + "/fetch-bookmark.sh"
   readonly property string faviconCacheDir: Theme.stateDir + "/favicons"
   property var cachedFavicons: ({})
   property bool addingBookmark: false
@@ -540,6 +541,130 @@ PanelWindow {
     return slug + "-" + n;
   }
 
+  function decodeHtmlEntities(str) {
+    if (!str) return "";
+    let s = String(str)
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, "\"")
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&ndash;/gi, "–")
+      .replace(/&mdash;/gi, "—")
+      .replace(/&bull;/gi, "•")
+      .replace(/&middot;/gi, "·");
+    s = s.replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return isNaN(code) ? "" : String.fromCharCode(code);
+    });
+    s = s.replace(/&#([0-9]+);/g, (_, dec) => {
+      const code = parseInt(dec, 10);
+      return isNaN(code) ? "" : String.fromCharCode(code);
+    });
+    return s.replace(/\s+/g, " ").trim();
+  }
+
+  function isGenericTitle(text) {
+    const t = String(text || "").trim().toLowerCase();
+    if (t.length === 0) return true;
+    const generic = [
+      "welcome",
+      "home",
+      "homepage",
+      "index",
+      "loading",
+      "error",
+      "just a moment",
+      "attention required",
+      "access denied",
+      "forbidden",
+      "403",
+      "404",
+      "not found",
+      "verify you are human",
+      "robot or human",
+      "sign in",
+      "log in",
+      "login"
+    ];
+    for (let i = 0; i < generic.length; i++) {
+      if (t === generic[i] || t.startsWith(generic[i] + "...") || t.startsWith(generic[i] + " -") || t.startsWith(generic[i] + " |")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function stripHostTld(host) {
+    let base = String(host || "").trim().toLowerCase().replace(/^www\./, "");
+    const multiTlds = [".co.uk", ".org.uk", ".gov.uk", ".ac.uk", ".com.au", ".net.au", ".org.au", ".co.jp", ".co.nz", ".com.br"];
+    let stripped = false;
+    for (let i = 0; i < multiTlds.length; i++) {
+      if (base.endsWith(multiTlds[i]) && base.length > multiTlds[i].length) {
+        base = base.slice(0, base.length - multiTlds[i].length);
+        stripped = true;
+        break;
+      }
+    }
+    if (!stripped) {
+      const lastDot = base.lastIndexOf(".");
+      if (lastDot > 0) {
+        base = base.slice(0, lastDot);
+      }
+    }
+    return base;
+  }
+
+  function prettyNameFromHost(host) {
+    const base = root.stripHostTld(host);
+    const words = base.replace(/[._-]+/g, " ").trim().split(/\s+/);
+    const out = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (w.length > 0) {
+        out.push(w.charAt(0).toUpperCase() + w.slice(1));
+      }
+    }
+    return out.length > 0 ? out.join(" ") : String(host || "Bookmark");
+  }
+
+  function isHomepageUrl(url) {
+    const rest = String(url || "").trim().replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "").split(/[?#]/)[0];
+    const slashIdx = rest.indexOf("/");
+    if (slashIdx === -1) return true;
+    const path = rest.slice(slashIdx);
+    return path.length === 0 || path === "/";
+  }
+
+  function pickBookmarkName(siteNameRaw, titleRaw, url, host) {
+    const siteName = root.decodeHtmlEntities(siteNameRaw);
+    const title = root.decodeHtmlEntities(titleRaw);
+    const segments = title.length > 0 ? title.split(/\s+(?:\||·|•|—|–|-)\s+/) : [];
+    let firstTitleSegment = "";
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i].trim();
+      if (!root.isGenericTitle(seg)) {
+        firstTitleSegment = seg;
+        break;
+      }
+    }
+
+    if (root.isHomepageUrl(url)) {
+      if (!root.isGenericTitle(siteName) && siteName.length <= 40) return siteName;
+      if (!root.isGenericTitle(firstTitleSegment) && firstTitleSegment.length <= 48) return firstTitleSegment;
+      if (!root.isGenericTitle(title)) return title.length > 48 ? title.slice(0, 48).trim() : title;
+    } else {
+      if (!root.isGenericTitle(title) && title.length <= 48) return title;
+      if (!root.isGenericTitle(firstTitleSegment)) {
+        return firstTitleSegment.length > 48 ? firstTitleSegment.slice(0, 48).trim() : firstTitleSegment;
+      }
+      if (!root.isGenericTitle(siteName) && siteName.length <= 40) return siteName;
+    }
+
+    return root.prettyNameFromHost(host);
+  }
+
   function submitNewBookmark() {
     if (root.addingBookmark) return;
     const tabObj = root.activeTabObj;
@@ -560,12 +685,11 @@ PanelWindow {
       bookmarkUrlInput.forceActiveFocus();
       return;
     }
-    const rawName = (bookmarkNameInput.text || "").trim();
-    const name = rawName.length > 0 ? rawName : host;
-    const id = root.uniqueItemId(tabObj.items || [], rawName.length > 0 ? rawName : host);
+    const hostSlugBase = root.stripHostTld(host) || host;
+    const id = root.uniqueItemId(tabObj.items || [], hostSlugBase);
     const entry = root.parseJsonItem({
       id: id,
-      name: name,
+      name: root.prettyNameFromHost(host),
       subtitle: host,
       icon: "~/.local/state/quickshell/favicons/" + id,
       command: [
@@ -580,20 +704,40 @@ PanelWindow {
     root.pendingBookmark = entry;
     root.pendingBookmarkTabId = tabObj.id;
     root.addingBookmark = true;
-    root.addBookmarkStatus = "Fetching icon...";
-    addBookmarkProc.exec(["sh", root.faviconFetcher, root.faviconCacheDir, entry.faviconId, rawUrl]);
+    root.addBookmarkStatus = "Fetching...";
+    addBookmarkProc.exec(["sh", root.bookmarkFetcher, root.faviconCacheDir, entry.faviconId, rawUrl]);
   }
 
   function finishAddBookmark(output) {
-    root.mergeCachedFavicons(output);
+    let favId = "";
+    let siteName = "";
+    let title = "";
+    const lines = (output || "").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].replace(/\r$/, "");
+      if (line.startsWith("FAVICON:")) {
+        favId = line.slice("FAVICON:".length).trim();
+      } else if (line.startsWith("SITE_NAME:")) {
+        siteName = line.slice("SITE_NAME:".length);
+      } else if (line.startsWith("TITLE:")) {
+        title = line.slice("TITLE:".length);
+      }
+    }
+    if (favId.length > 0) {
+      root.mergeCachedFavicons(favId);
+    }
+
     if (root.pendingBookmark && root.pendingBookmarkTabId.length > 0) {
       const targetTabId = root.pendingBookmarkTabId;
+      const finalized = Object.assign({}, root.pendingBookmark, {
+        name: root.pickBookmarkName(siteName, title, root.pendingBookmark.fetchUrl, root.pendingBookmark.subtitle)
+      });
       const nextTabs = [];
       for (let i = 0; i < root.tabs.length; i++) {
         const t = root.tabs[i];
         if (t.id === targetTabId && t.kind === "json") {
           const nextItems = t.items.slice();
-          nextItems.push(root.pendingBookmark);
+          nextItems.push(finalized);
           root.saveWritableTab(targetTabId, nextItems);
           nextTabs.push(Object.assign({}, t, { items: nextItems }));
         } else {
@@ -601,7 +745,6 @@ PanelWindow {
         }
       }
       root.tabs = nextTabs;
-      bookmarkNameInput.text = "";
       bookmarkUrlInput.text = "";
       root.addBookmarkStatus = "";
       root.pendingBookmark = null;
@@ -1648,7 +1791,7 @@ PanelWindow {
           radius: Theme.radius
           color: Theme.surface
           border.width: 1
-          border.color: (bookmarkNameInput.activeFocus || bookmarkUrlInput.activeFocus) ? Theme.accent : Theme.border
+          border.color: bookmarkUrlInput.activeFocus ? Theme.accent : Theme.border
 
           Behavior on border.color {
             ColorAnimation {
@@ -1692,67 +1835,6 @@ PanelWindow {
               spacing: 6
 
               Rectangle {
-                Layout.preferredWidth: 130
-                Layout.preferredHeight: 30
-                radius: Math.max(0, Theme.radius - 2)
-                color: Theme.bg
-                border.width: 1
-                border.color: bookmarkNameInput.activeFocus ? Theme.accent : Theme.border
-
-                MouseArea {
-                  anchors.fill: parent
-                  cursorShape: Qt.IBeamCursor
-                  onClicked: bookmarkNameInput.forceActiveFocus()
-                }
-
-                Text {
-                  anchors.left: parent.left
-                  anchors.right: parent.right
-                  anchors.leftMargin: 8
-                  anchors.rightMargin: 8
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: "Name"
-                  color: Theme.textDim
-                  font.pixelSize: Theme.fontSizeSmall
-                  visible: bookmarkNameInput.text.length === 0
-                }
-
-                TextInput {
-                  id: bookmarkNameInput
-                  anchors.left: parent.left
-                  anchors.right: parent.right
-                  anchors.leftMargin: 8
-                  anchors.rightMargin: 8
-                  anchors.verticalCenter: parent.verticalCenter
-                  enabled: !root.addingBookmark
-                  color: Theme.text
-                  selectionColor: Theme.accent
-                  selectedTextColor: Theme.accentText
-                  font.pixelSize: Theme.fontSizeSmall
-                  clip: true
-
-                  onTextChanged: root.addBookmarkStatus = ""
-                  Keys.onEscapePressed: root.hide()
-                  Keys.onTabPressed: bookmarkUrlInput.forceActiveFocus()
-                  Keys.onBacktabPressed: searchInput.forceActiveFocus()
-                  Keys.onReturnPressed: {
-                    if (bookmarkUrlInput.text.trim().length > 0) {
-                      root.submitNewBookmark();
-                    } else {
-                      bookmarkUrlInput.forceActiveFocus();
-                    }
-                  }
-                  Keys.onEnterPressed: {
-                    if (bookmarkUrlInput.text.trim().length > 0) {
-                      root.submitNewBookmark();
-                    } else {
-                      bookmarkUrlInput.forceActiveFocus();
-                    }
-                  }
-                }
-              }
-
-              Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 30
                 radius: Math.max(0, Theme.radius - 2)
@@ -1772,7 +1854,7 @@ PanelWindow {
                   anchors.leftMargin: 8
                   anchors.rightMargin: 8
                   anchors.verticalCenter: parent.verticalCenter
-                  text: "https://example.com"
+                  text: "Paste URL (e.g. https://example.com)"
                   color: Theme.textDim
                   font.pixelSize: Theme.fontSizeSmall
                   visible: bookmarkUrlInput.text.length === 0
@@ -1795,7 +1877,7 @@ PanelWindow {
                   onTextChanged: root.addBookmarkStatus = ""
                   Keys.onEscapePressed: root.hide()
                   Keys.onTabPressed: searchInput.forceActiveFocus()
-                  Keys.onBacktabPressed: bookmarkNameInput.forceActiveFocus()
+                  Keys.onBacktabPressed: searchInput.forceActiveFocus()
                   Keys.onReturnPressed: root.submitNewBookmark()
                   Keys.onEnterPressed: root.submitNewBookmark()
                 }
