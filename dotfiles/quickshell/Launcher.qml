@@ -93,6 +93,14 @@ PanelWindow {
       matchHost: "antigravity.google.com",
       subtitle: "antigravity.google.com",
       accent: Theme.success
+    },
+    {
+      id: "reddit",
+      name: "Reddit",
+      url: "https://www.reddit.com",
+      matchHost: "reddit.com",
+      subtitle: "reddit.com",
+      accent: Theme.warning
     }
   ]
 
