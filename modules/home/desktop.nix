@@ -5,6 +5,17 @@
 }: let
   dotfiles = "${inputs.self}/dotfiles";
   quickshell-desktop = pkgs.callPackage ../../packages/quickshell-desktop {};
+  lmstudio-wayland = pkgs.symlinkJoin {
+    name = "lmstudio-${pkgs.lmstudio.version}";
+    paths = [pkgs.lmstudio];
+    nativeBuildInputs = [pkgs.makeWrapper];
+    postBuild = ''
+      rm "$out/bin/lm-studio"
+      makeWrapper "${pkgs.lmstudio}/bin/lm-studio" "$out/bin/lm-studio" \
+        --add-flags "--ozone-platform=wayland" \
+        --add-flags "--enable-features=WaylandWindowDecorations"
+    '';
+  };
 in {
   imports = [
     ./firefox.nix
@@ -19,7 +30,7 @@ in {
     quickshell-desktop
     qt6.qtdeclarative
     chromium
-    lmstudio
+    lmstudio-wayland
     opencode
     wl-clipboard
     wev
@@ -79,6 +90,16 @@ in {
   };
 
   dconf.settings."org/gnome/desktop/interface".color-scheme = "prefer-dark";
+
+  home.sessionVariables = {
+    NIXOS_OZONE_WL = "1";
+    ELECTRON_OZONE_PLATFORM_HINT = "auto";
+  };
+
+  systemd.user.sessionVariables = {
+    NIXOS_OZONE_WL = "1";
+    ELECTRON_OZONE_PLATFORM_HINT = "auto";
+  };
 
   systemd.user.startServices = "sd-switch";
 
