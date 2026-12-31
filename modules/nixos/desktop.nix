@@ -9,6 +9,11 @@
 
   hardware.enableRedistributableFirmware = lib.mkDefault true;
 
+  hardware.bluetooth = {
+    enable = lib.mkDefault true;
+    powerOnBoot = lib.mkDefault true;
+  };
+
   networking.networkmanager.enable = lib.mkDefault true;
 
   i18n.extraLocaleSettings = {
