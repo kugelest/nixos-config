@@ -22,6 +22,7 @@ in
     qt6.qtdeclarative
     chromium
     opencode
+    antigravity-cli
     wl-clipboard
     wev
     brightnessctl
