@@ -7,7 +7,13 @@ import QtQuick
 Singleton {
   id: root
 
-  readonly property string configDir: (Quickshell.env("HOME") || "") + "/.config/quickshell"
+  readonly property string configDir: {
+    const envPath = Quickshell.env("QS_CONFIG_PATH");
+    if (envPath && envPath.length > 0) return envPath.replace(/\/+$/, "");
+    const resolved = String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "").replace(/\/+$/, "");
+    if (resolved.length > 0) return resolved;
+    return (Quickshell.env("HOME") || "") + "/.config/quickshell";
+  }
   readonly property string dataDir: configDir + "/data"
   readonly property string stateDir: (Quickshell.env("HOME") || "") + "/.local/state/quickshell"
   property string currentId: "midnight"

@@ -244,6 +244,12 @@ PanelWindow {
 
   function expandHomePath(p) {
     const str = String(p || "");
+    if (str.startsWith("$QS_CONFIG_PATH/")) {
+      return Theme.configDir + str.slice("$QS_CONFIG_PATH".length);
+    }
+    if (str.startsWith("~/.config/quickshell/")) {
+      return Theme.configDir + str.slice("~/.config/quickshell".length);
+    }
     const home = Quickshell.env("HOME") || "";
     if (home.length > 0 && str.startsWith("~/")) {
       return home + str.slice(1);
@@ -252,6 +258,13 @@ PanelWindow {
   }
 
   function expandCommand(cmd) {
+    if (cmd.length >= 2 && String(cmd[0]) === "sh" && String(cmd[1]).endsWith("/open-bookmark.sh")) {
+      const out = ["sh", Theme.configDir + "/open-bookmark.sh"];
+      for (let i = 2; i < cmd.length; i++) {
+        out.push(root.expandHomePath(cmd[i]));
+      }
+      return out;
+    }
     const out = [];
     for (let i = 0; i < cmd.length; i++) {
       out.push(root.expandHomePath(cmd[i]));
@@ -267,7 +280,7 @@ PanelWindow {
       return "~/.local/state/quickshell/" + trimmed;
     }
     if (trimmed.startsWith("icons/")) {
-      return "~/.config/quickshell/" + trimmed;
+      return "$QS_CONFIG_PATH/" + trimmed;
     }
     return trimmed;
   }
@@ -693,8 +706,7 @@ PanelWindow {
       subtitle: host,
       icon: "~/.local/state/quickshell/favicons/" + id,
       command: [
-        "sh",
-        "~/.config/quickshell/open-bookmark.sh",
+        "qs-open-bookmark",
         rawUrl,
         host
       ]

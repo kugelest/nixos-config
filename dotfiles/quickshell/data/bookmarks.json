@@ -14,8 +14,7 @@
       "subtitle": "youtube.com",
       "icon": "~/.local/state/quickshell/favicons/youtube",
       "command": [
-        "sh",
-        "~/.config/quickshell/open-bookmark.sh",
+        "qs-open-bookmark",
         "https://www.youtube.com",
         "youtube.com"
       ]
@@ -26,8 +25,7 @@
       "subtitle": "mdblist.com",
       "icon": "~/.local/state/quickshell/favicons/mdblist",
       "command": [
-        "sh",
-        "~/.config/quickshell/open-bookmark.sh",
+        "qs-open-bookmark",
         "https://mdblist.com",
         "mdblist.com"
       ]
@@ -38,8 +36,7 @@
       "subtitle": "gemini.google.com",
       "icon": "~/.local/state/quickshell/favicons/gemini",
       "command": [
-        "sh",
-        "~/.config/quickshell/open-bookmark.sh",
+        "qs-open-bookmark",
         "https://gemini.google.com",
         "gemini.google.com"
       ]
@@ -50,8 +47,7 @@
       "subtitle": "antigravity.google.com",
       "icon": "~/.local/state/quickshell/favicons/antigravity",
       "command": [
-        "sh",
-        "~/.config/quickshell/open-bookmark.sh",
+        "qs-open-bookmark",
         "https://antigravity.google.com",
         "antigravity.google.com"
       ]
@@ -62,8 +58,7 @@
       "subtitle": "reddit.com",
       "icon": "~/.local/state/quickshell/favicons/reddit",
       "command": [
-        "sh",
-        "~/.config/quickshell/open-bookmark.sh",
+        "qs-open-bookmark",
         "https://www.reddit.com",
         "reddit.com"
       ]

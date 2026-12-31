@@ -1,13 +1,11 @@
 {
   inputs,
-  lib,
   pkgs,
   ...
-}:
-let
+}: let
   dotfiles = "${inputs.self}/dotfiles";
-in
-{
+  quickshell-desktop = pkgs.callPackage ../../packages/quickshell-desktop.nix {};
+in {
   imports = [
     ./firefox.nix
   ];
@@ -18,7 +16,7 @@ in
     nixd
     alejandra
     lua-language-server
-    quickshell
+    quickshell-desktop
     qt6.qtdeclarative
     chromium
     opencode
@@ -69,13 +67,6 @@ in
   home.file = {
     ".config/hypr/hyprland.lua" = {
       source = "${dotfiles}/hyprland/hyprland.lua";
-    };
-    ".config/quickshell" = {
-      source = lib.cleanSourceWith {
-        src = ../../dotfiles/quickshell;
-        filter = path: _type: baseNameOf path != ".qmlls.ini";
-      };
-      recursive = true;
     };
     ".config/kitty" = {
       source = "${dotfiles}/kitty";

@@ -11,18 +11,18 @@
       "id": "reload",
       "name": "Reload",
       "subtitle": "Reload Hyprland, Kitty & restart Quickshell",
-      "icon": "~/.config/quickshell/icons/reload.svg",
+      "icon": "$QS_CONFIG_PATH/icons/reload.svg",
       "command": [
         "sh",
         "-c",
-        "hyprctl reload; pkill -USR1 -x kitty 2>/dev/null || pkill -USR1 -x .kitty-wrapped 2>/dev/null || true; qs kill; sleep 0.3; exec quickshell"
+        "hyprctl reload; pkill -USR1 -x kitty 2>/dev/null || pkill -USR1 -x .kitty-wrapped 2>/dev/null || true; qs kill; sleep 0.3; unset QS_CONFIG_PATH; exec quickshell"
       ]
     },
     {
       "id": "logout",
       "name": "Logout",
       "subtitle": "Exit Hyprland session",
-      "icon": "~/.config/quickshell/icons/logout.svg",
+      "icon": "$QS_CONFIG_PATH/icons/logout.svg",
       "command": [
         "hyprctl",
         "dispatch",
@@ -33,7 +33,7 @@
       "id": "suspend",
       "name": "Suspend",
       "subtitle": "Put system to sleep",
-      "icon": "~/.config/quickshell/icons/suspend.svg",
+      "icon": "$QS_CONFIG_PATH/icons/suspend.svg",
       "command": [
         "systemctl",
         "suspend"
@@ -43,7 +43,7 @@
       "id": "reboot",
       "name": "Reboot",
       "subtitle": "Restart the computer",
-      "icon": "~/.config/quickshell/icons/reboot.svg",
+      "icon": "$QS_CONFIG_PATH/icons/reboot.svg",
       "command": [
         "systemctl",
         "reboot"
@@ -53,7 +53,7 @@
       "id": "shutdown",
       "name": "Shutdown",
       "subtitle": "Power off the computer",
-      "icon": "~/.config/quickshell/icons/shutdown.svg",
+      "icon": "$QS_CONFIG_PATH/icons/shutdown.svg",
       "command": [
         "systemctl",
         "poweroff"
