@@ -32,7 +32,7 @@
         ];
       };
 
-    quickshell-desktop = nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/quickshell-desktop.nix {};
+    quickshell-desktop = nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/quickshell-desktop {};
   in {
     packages.x86_64-linux.quickshell-desktop = quickshell-desktop;
 

@@ -17,8 +17,7 @@ Guidance for AI coding agents working in this NixOS + Home Manager flake reposit
 - Prefer writing plain, native upstream configuration files under `dotfiles/<app>/` and linking them with `home.file` instead of translating settings into Nix-DSL abstractions (`programs.<app>.settings`, etc.).
 - Follow existing patterns in the repository:
   - Reference dotfiles via `${inputs.self}/dotfiles/...` (see `modules/home/neovim.nix` and `modules/home/desktop.nix`).
-  - Use `recursive = true;` when linking directories (e.g. `.config/nvim`, `.config/kitty`, `.config/quickshell`).
-  - Use `lib.cleanSourceWith` when specific repo-only files (such as `.qmlls.ini`) should be excluded from the linked directory.
+  - Use `recursive = true;` when linking directories (e.g. `.config/nvim`, `.config/kitty`).
   - Only use Home Manager `programs.<app>` options when native file linking is impractical or when Home Manager's wrapper/policy integration is needed (e.g. `programs.firefox` policies/extensions, `programs.bash` wrapping `builtins.readFile "${inputs.self}/dotfiles/bash/bashrc"`, or minimal `programs.git` settings).
 
 ### 3. `server` Is Headless (No GUI)
@@ -49,7 +48,6 @@ dotfiles/              # Native upstream config files linked via home.file
   kitty/               # Kitty terminal config
   neovim/              # Neovim Lua config + LSP/plugin files
   opencode/            # OpenCode config
-  quickshell/          # Quickshell QML bar/launcher config
 hosts/
   nixos/               # Primary x86_64-linux desktop (GUI: Hyprland + Ly)
   hp-laptop/           # x86_64-linux laptop (GUI: Hyprland + Ly)
@@ -57,6 +55,8 @@ hosts/
 modules/
   home/                # Reusable Home Manager modules (common.nix, desktop.nix, firefox.nix, git.nix, neovim.nix, shell.nix)
   nixos/               # Reusable NixOS modules (common.nix, desktop.nix, tailscale.nix, kavita.nix)
+packages/
+  quickshell-desktop/  # Packaged Quickshell desktop shell derivation (default.nix + src/)
 ```
 
 ## Hosts Overview

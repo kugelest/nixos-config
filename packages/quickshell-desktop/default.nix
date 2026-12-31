@@ -28,10 +28,7 @@ in
     pname = "quickshell-desktop";
     version = "0.1.0";
 
-    src = lib.cleanSourceWith {
-      src = ../dotfiles/quickshell;
-      filter = path: _type: baseNameOf path != ".qmlls.ini";
-    };
+    src = ./src;
 
     nativeBuildInputs = [makeWrapper];
     nativeCheckInputs = [jq];

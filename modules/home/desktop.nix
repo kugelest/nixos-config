@@ -4,7 +4,7 @@
   ...
 }: let
   dotfiles = "${inputs.self}/dotfiles";
-  quickshell-desktop = pkgs.callPackage ../../packages/quickshell-desktop.nix {};
+  quickshell-desktop = pkgs.callPackage ../../packages/quickshell-desktop {};
 in {
   imports = [
     ./firefox.nix
