@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
@@ -17,9 +18,11 @@ PanelWindow {
   property real sortNow: Date.now()
 
   readonly property int tabCount: 4
-  readonly property string bookmarkOpener: (Quickshell.env("HOME") || "") + "/.config/quickshell/open-bookmark.sh"
-  readonly property string bookmarksFilePath: (Quickshell.env("HOME") || "") + "/.config/quickshell/bookmarks.json"
-  readonly property string faviconFetcher: (Quickshell.env("HOME") || "") + "/.config/quickshell/fetch-favicons.sh"
+  readonly property string configDir: (Quickshell.env("HOME") || "") + "/.config/quickshell"
+  readonly property string bookmarkOpener: configDir + "/open-bookmark.sh"
+  readonly property string bookmarksFilePath: configDir + "/bookmarks.json"
+  readonly property string powerActionsFilePath: configDir + "/power-actions.json"
+  readonly property string faviconFetcher: configDir + "/fetch-favicons.sh"
   readonly property string faviconCacheDir: Theme.stateDir + "/favicons"
   property var cachedFavicons: ({})
   readonly property color tabAccent: root.activeTab === 3 ? Theme.danger : Theme.accent
@@ -73,38 +76,16 @@ PanelWindow {
     onLoaded: root.loadBookmarks(text())
   }
 
-  readonly property var powerActions: [
-    {
-      id: "reload",
-      name: "Reload",
-      subtitle: "Reload Hyprland, Kitty & restart Quickshell",
-      accent: Theme.success
-    },
-    {
-      id: "logout",
-      name: "Logout",
-      subtitle: "Exit Hyprland session",
-      accent: Theme.accent
-    },
-    {
-      id: "suspend",
-      name: "Suspend",
-      subtitle: "Put system to sleep",
-      accent: Theme.warning
-    },
-    {
-      id: "reboot",
-      name: "Reboot",
-      subtitle: "Restart the computer",
-      accent: Theme.warning
-    },
-    {
-      id: "shutdown",
-      name: "Shutdown",
-      subtitle: "Power off the computer",
-      accent: Theme.danger
-    }
-  ]
+  property var powerActions: []
+
+  FileView {
+    id: powerActionsFile
+    path: root.powerActionsFilePath
+    preload: true
+    printErrors: false
+
+    onLoaded: root.loadPowerActions(text())
+  }
 
   component BookmarkIcon: Canvas {
     property color strokeColor: Theme.textMuted
@@ -133,82 +114,6 @@ PanelWindow {
       ctx.moveTo(14, 5.5);
       ctx.quadraticCurveTo(9.5, 14, 14, 22.5);
       ctx.stroke();
-    }
-  }
-
-  component PowerIcon: Canvas {
-    property string iconId: ""
-    property color strokeColor: Theme.textMuted
-
-    antialiasing: true
-    onStrokeColorChanged: requestPaint()
-    onIconIdChanged: requestPaint()
-    onVisibleChanged: if (visible) requestPaint()
-
-    onPaint: {
-      const ctx = getContext("2d");
-      ctx.reset();
-      ctx.scale(width / 28, height / 28);
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = 2.2;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-
-      if (iconId === "reload") {
-        ctx.beginPath();
-        ctx.arc(14, 14, 8, Math.PI * 1.1, Math.PI * 1.85, false);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(21.1, 6.4);
-        ctx.lineTo(21.1, 10.4);
-        ctx.lineTo(17.3, 10.4);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(14, 14, 8, Math.PI * 0.1, Math.PI * 0.85, false);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(6.9, 21.6);
-        ctx.lineTo(6.9, 17.6);
-        ctx.lineTo(10.7, 17.6);
-        ctx.stroke();
-      } else if (iconId === "shutdown") {
-        ctx.beginPath();
-        ctx.arc(14, 15, 8.5, -Math.PI * 0.25, Math.PI * 1.25, false);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(14, 4.5);
-        ctx.lineTo(14, 13.5);
-        ctx.stroke();
-      } else if (iconId === "reboot") {
-        ctx.beginPath();
-        ctx.arc(14, 14, 8.5, Math.PI * 0.2, Math.PI * 1.75, false);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(20, 4);
-        ctx.lineTo(20, 8);
-        ctx.lineTo(16, 8);
-        ctx.stroke();
-      } else if (iconId === "suspend") {
-        ctx.beginPath();
-        ctx.arc(14, 14, 8, 0.24, -1.81, false);
-        ctx.arc(18, 10, 7, 3.71, 1.00, true);
-        ctx.closePath();
-        ctx.stroke();
-      } else if (iconId === "logout") {
-        ctx.beginPath();
-        ctx.moveTo(14, 5.5);
-        ctx.lineTo(7, 5.5);
-        ctx.lineTo(7, 22.5);
-        ctx.lineTo(14, 22.5);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(12, 14);
-        ctx.lineTo(22.5, 14);
-        ctx.moveTo(18.5, 10);
-        ctx.lineTo(22.5, 14);
-        ctx.lineTo(18.5, 18);
-        ctx.stroke();
-      }
     }
   }
 
@@ -341,6 +246,52 @@ PanelWindow {
       root.syncFavicons();
     } catch (e) {
       // Ignore malformed bookmarks file
+    }
+  }
+
+  function resolveConfigIcon(icon) {
+    if (!icon) return "";
+    const trimmed = String(icon).trim();
+    if (trimmed.length === 0) return "";
+    if (trimmed.startsWith("file://")) return trimmed;
+    if (trimmed.startsWith("/")) return "file://" + trimmed;
+    return "file://" + root.configDir + "/" + trimmed;
+  }
+
+  function loadPowerActions(rawText) {
+    try {
+      const parsed = JSON.parse(rawText);
+      if (!Array.isArray(parsed)) return;
+      const list = [];
+      for (let i = 0; i < parsed.length; i++) {
+        const entry = parsed[i];
+        if (!entry || typeof entry !== "object") continue;
+        const name = typeof entry.name === "string" ? entry.name.trim() : "";
+        if (name.length === 0) continue;
+        const rawId = (typeof entry.id === "string" && entry.id.trim().length > 0)
+          ? entry.id.trim()
+          : name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+        if (!rawId) continue;
+        const subtitle = typeof entry.subtitle === "string" ? entry.subtitle.trim() : "";
+        const iconSource = root.resolveConfigIcon(entry.icon);
+        const command = [];
+        if (Array.isArray(entry.command)) {
+          for (let j = 0; j < entry.command.length; j++) {
+            command.push(String(entry.command[j]));
+          }
+        }
+        if (command.length === 0) continue;
+        list.push({
+          id: rawId,
+          name: name,
+          subtitle: subtitle,
+          iconSource: iconSource,
+          command: command
+        });
+      }
+      root.powerActions = list;
+    } catch (e) {
+      // Ignore malformed power-actions file
     }
   }
 
@@ -514,32 +465,18 @@ PanelWindow {
     root.selectTheme(themes[idx].id);
   }
 
-  function runPowerAction(actionId) {
-    if (!actionId) return;
-    root.recordUsage("power", actionId);
+  function runPowerAction(entry) {
+    if (!entry || !Array.isArray(entry.command) || entry.command.length === 0) return;
+    root.recordUsage("power", entry.id || entry.name);
     root.hide();
-    if (actionId === "reload") {
-      Quickshell.execDetached([
-        "sh",
-        "-c",
-        "hyprctl reload; pkill -USR1 -x kitty 2>/dev/null || pkill -USR1 -x .kitty-wrapped 2>/dev/null || true; qs kill; sleep 0.3; exec quickshell"
-      ]);
-    } else if (actionId === "logout") {
-      Hyprland.dispatch("hl.dsp.exit()");
-    } else if (actionId === "suspend") {
-      Quickshell.execDetached(["systemctl", "suspend"]);
-    } else if (actionId === "reboot") {
-      Quickshell.execDetached(["systemctl", "reboot"]);
-    } else if (actionId === "shutdown") {
-      Quickshell.execDetached(["systemctl", "poweroff"]);
-    }
+    Quickshell.execDetached(entry.command);
   }
 
   function runSelectedPower() {
     const actions = root.filteredPowerActions;
     if (actions.length === 0) return;
     const idx = Math.max(0, Math.min(powerList.currentIndex, actions.length - 1));
-    root.runPowerAction(actions[idx].id);
+    root.runPowerAction(actions[idx]);
   }
 
   function launch(entry) {
@@ -1477,7 +1414,7 @@ PanelWindow {
             width: 3
             height: 26
             radius: Math.min(2, Theme.radius)
-            color: powerRow.modelData.accent
+            color: Theme.danger
           }
 
           RowLayout {
@@ -1493,12 +1430,36 @@ PanelWindow {
               radius: Theme.radius
               color: powerRow.selected ? Theme.bg : Theme.surface
 
-              PowerIcon {
+              Image {
+                id: powerIconImg
                 anchors.centerIn: parent
                 width: 20
                 height: 20
-                iconId: powerRow.modelData.id
-                strokeColor: (powerRow.selected || powerMouse.containsMouse) ? powerRow.modelData.accent : Theme.textMuted
+                sourceSize.width: 40
+                sourceSize.height: 40
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
+                visible: false
+                source: powerRow.modelData.iconSource || ""
+              }
+
+              MultiEffect {
+                anchors.fill: powerIconImg
+                source: powerIconImg
+                visible: powerIconImg.status === Image.Ready
+                brightness: 1.0
+                colorization: 1.0
+                colorizationColor: (powerRow.selected || powerMouse.containsMouse) ? Theme.danger : Theme.textMuted
+              }
+
+              Text {
+                anchors.centerIn: parent
+                visible: powerIconImg.status !== Image.Ready
+                text: (powerRow.modelData.name || "?").charAt(0).toUpperCase()
+                color: (powerRow.selected || powerMouse.containsMouse) ? Theme.danger : Theme.textMuted
+                font.pixelSize: Theme.fontSizeSmall
+                font.bold: true
               }
             }
 
@@ -1533,7 +1494,7 @@ PanelWindow {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.runPowerAction(powerRow.modelData.id)
+            onClicked: root.runPowerAction(powerRow.modelData)
           }
         }
 
