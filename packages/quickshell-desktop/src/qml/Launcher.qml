@@ -162,12 +162,12 @@ PanelWindow {
     property string badgeText: ""
     property bool active: false
     property color accentColor: Theme.accent
-    property int indicatorHeight: 26
-    property int leftPadding: 14
-    property int contentSpacing: 12
+    property int indicatorHeight: 28
+    property int leftPadding: 16
+    property int contentSpacing: 14
     property int textSpacing: 2
-    property int leadingWidth: 34
-    property int leadingHeight: 34
+    property int leadingWidth: 38
+    property int leadingHeight: 38
 
     readonly property bool selected: listView.currentIndex === rowIndex
 
@@ -176,7 +176,7 @@ PanelWindow {
     signal activated()
 
     width: listView.width
-    height: 54
+    height: 58
     radius: Theme.radius
     color: selected ? Theme.surfaceHover : (active ? Theme.surface : "transparent")
     border.width: active ? 1 : 0
@@ -214,7 +214,7 @@ PanelWindow {
           Layout.fillWidth: true
           text: rowRoot.title
           color: Theme.text
-          font.pixelSize: Theme.fontSize
+          font.pixelSize: Theme.fontSize + 1
           font.weight: (rowRoot.selected || rowRoot.active) ? Font.DemiBold : Font.Normal
           elide: Text.ElideRight
           maximumLineCount: 1
@@ -225,7 +225,7 @@ PanelWindow {
           visible: rowRoot.subtitle.length > 0
           text: rowRoot.subtitle
           color: Theme.textMuted
-          font.pixelSize: Theme.fontSizeSmall - 1
+          font.pixelSize: Theme.fontSizeSmall
           elide: Text.ElideRight
           maximumLineCount: 1
         }
@@ -1274,7 +1274,7 @@ PanelWindow {
   }
 
   visible: root.shown
-  color: Theme.scrim
+  color: Theme.bgCard
   exclusionMode: ExclusionMode.Ignore
 
   anchors {
@@ -1293,46 +1293,71 @@ PanelWindow {
     onClicked: root.hide()
   }
 
-  Rectangle {
+  Item {
     id: card
     anchors.centerIn: parent
-    width: Math.min(540, parent.width - 40)
-    height: Math.min(490, parent.height - 80)
-    radius: Theme.radiusLarge
-    color: Theme.bgCard
-    border.width: 1
-    border.color: Theme.border
+    width: Math.min(1080, parent.width - Math.max(32, Math.min(96, parent.width * 0.08)))
+    height: parent.height - Math.max(48, Math.min(112, parent.height * 0.1))
 
     Keys.onEscapePressed: root.hide()
 
-    // Swallow clicks inside the card so they don't hit the backdrop MouseArea
+    // Swallow clicks inside the content area so they don't hit the backdrop MouseArea
     MouseArea {
       anchors.fill: parent
       onClicked: searchInput.forceActiveFocus()
     }
 
-    ColumnLayout {
+    RowLayout {
       anchors.fill: parent
-      anchors.margins: 12
-      spacing: 10
+      spacing: 24
 
-      // Dynamic tab bar
-      RowLayout {
-        Layout.fillWidth: true
-        spacing: 8
+      // Left column: vertical tab sidebar
+      Rectangle {
+        Layout.preferredWidth: card.width < 760 ? 184 : 230
+        Layout.fillHeight: true
+        radius: Theme.radiusLarge
+        color: Theme.surface
+        border.width: 1
+        border.color: Theme.border
 
-        Rectangle {
-          Layout.preferredHeight: 44
-          Layout.preferredWidth: tabRow.implicitWidth + 8
-          Layout.maximumWidth: parent.width
-          radius: Theme.radius
-          color: Theme.surface
-          border.width: 1
-          border.color: Theme.border
+        ColumnLayout {
+          anchors.fill: parent
+          anchors.margins: 14
+          spacing: 12
 
-          Row {
-            id: tabRow
-            anchors.centerIn: parent
+          // Sidebar header
+          ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+
+            Text {
+              text: "LAUNCHER"
+              color: Theme.textDim
+              font.pixelSize: Theme.fontSizeSmall - 2
+              font.weight: Font.DemiBold
+              font.letterSpacing: 1.2
+            }
+
+            Text {
+              Layout.fillWidth: true
+              text: root.activeTabObj ? root.activeTabObj.label : "Apps"
+              color: Theme.text
+              font.pixelSize: Theme.fontSize + 5
+              font.weight: Font.DemiBold
+              elide: Text.ElideRight
+              maximumLineCount: 1
+            }
+          }
+
+          Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: Theme.border
+          }
+
+          // Vertical tab list
+          ColumnLayout {
+            Layout.fillWidth: true
             spacing: 4
 
             Repeater {
@@ -1344,41 +1369,46 @@ PanelWindow {
                 readonly property bool isCurrent: root.activeTabObj !== null && root.activeTabObj.id === modelData.id
                 readonly property color pillAccent: root.resolveAccentColor(modelData.accentKey)
 
-                width: Math.max(70, tabContent.implicitWidth + 18)
-                height: 36
-                radius: Math.max(0, Theme.radius - 2)
+                Layout.fillWidth: true
+                Layout.preferredHeight: 44
+                radius: Theme.radius
                 color: {
                   if (isCurrent) return pillAccent;
                   if (tabMouse.containsMouse) return Theme.surfaceHover;
                   return "transparent";
                 }
 
-                Behavior on color {
-                  ColorAnimation {
-                    duration: 120
-                  }
-                }
-
-                Column {
-                  id: tabContent
-                  anchors.centerIn: parent
-                  spacing: 1
+                RowLayout {
+                  anchors.fill: parent
+                  anchors.leftMargin: 12
+                  anchors.rightMargin: 10
+                  spacing: 8
 
                   Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    Layout.fillWidth: true
                     text: tabPill.modelData.label
-                    color: tabPill.isCurrent ? Theme.accentText : Theme.textMuted
-                    font.pixelSize: Theme.fontSizeSmall
+                    color: tabPill.isCurrent ? Theme.accentText : Theme.text
+                    font.pixelSize: Theme.fontSize
                     font.weight: tabPill.isCurrent ? Font.DemiBold : Font.Medium
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
                   }
 
-                  Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
+                  Rectangle {
                     visible: tabPill.modelData.shortcut.length > 0
-                    text: tabPill.modelData.shortcut
-                    color: tabPill.isCurrent ? Theme.accentText : Theme.textDim
-                    opacity: tabPill.isCurrent ? 0.75 : 1.0
-                    font.pixelSize: Theme.fontSizeSmall - 2
+                    Layout.preferredWidth: shortcutLabel.implicitWidth + 10
+                    Layout.preferredHeight: 20
+                    radius: Math.max(0, Theme.radius - 2)
+                    color: tabPill.isCurrent ? "#26000000" : Theme.bg
+
+                    Text {
+                      id: shortcutLabel
+                      anchors.centerIn: parent
+                      text: tabPill.modelData.shortcut
+                      color: tabPill.isCurrent ? Theme.accentText : Theme.textDim
+                      font.pixelSize: Theme.fontSizeSmall - 3
+                      font.weight: Font.Medium
+                    }
                   }
                 }
 
@@ -1392,101 +1422,154 @@ PanelWindow {
               }
             }
           }
-        }
-
-        Item {
-          Layout.fillWidth: true
-        }
-
-        Text {
-          visible: root.tabs.length <= 4
-          text: "Tab to switch"
-          color: Theme.textDim
-          font.pixelSize: Theme.fontSizeSmall - 1
-        }
-      }
-
-      // Shared search bar
-      Rectangle {
-        Layout.fillWidth: true
-        Layout.preferredHeight: 40
-        radius: Theme.radius
-        color: Theme.surface
-        border.width: 1
-        border.color: searchInput.activeFocus ? root.tabAccent : Theme.border
-
-        Behavior on border.color {
-          ColorAnimation {
-            duration: 120
-          }
-        }
-
-        RowLayout {
-          anchors.fill: parent
-          anchors.leftMargin: 12
-          anchors.rightMargin: 12
-          spacing: 8
-
-          Text {
-            text: ">"
-            color: root.tabAccent
-            font.pixelSize: Theme.fontSize + 1
-            font.bold: true
-          }
 
           Item {
-            Layout.fillWidth: true
             Layout.fillHeight: true
+          }
 
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              text: root.searchPlaceholder
-              color: Theme.textDim
-              font.pixelSize: Theme.fontSize
-              visible: searchInput.text.length === 0
-            }
+          Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: Theme.border
+          }
 
-            TextInput {
-              id: searchInput
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              color: Theme.text
-              selectionColor: root.tabAccent
-              selectedTextColor: Theme.accentText
-              font.pixelSize: Theme.fontSize
-              clip: true
+          // Keyboard hints footer
+          ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
 
-              onTextChanged: root.query = text
+            Repeater {
+              model: [
+                { key: "Ctrl+N / P", action: "Navigate" },
+                { key: "Enter", action: "Open" },
+                { key: "Tab", action: "Switch tab" },
+                { key: "Esc", action: "Close" }
+              ]
 
-              Keys.onEscapePressed: root.hide()
-              Keys.onDownPressed: root.moveSelection(1)
-              Keys.onUpPressed: root.moveSelection(-1)
-              Keys.onTabPressed: root.cycleTab(1)
-              Keys.onBacktabPressed: root.cycleTab(-1)
-              Keys.onReturnPressed: root.activateSelected()
-              Keys.onEnterPressed: root.activateSelected()
-              Keys.onPressed: event => {
-                if ((event.modifiers & Qt.ControlModifier) !== 0) {
-                  if (event.key === Qt.Key_J || event.key === Qt.Key_N) {
-                    root.moveSelection(1);
-                    event.accepted = true;
-                  } else if (event.key === Qt.Key_K || event.key === Qt.Key_P) {
-                    root.moveSelection(-1);
-                    event.accepted = true;
-                  }
+              delegate: RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                  text: modelData.key
+                  color: Theme.textMuted
+                  font.pixelSize: Theme.fontSizeSmall - 2
+                  font.weight: Font.Medium
+                }
+
+                Item {
+                  Layout.fillWidth: true
+                }
+
+                Text {
+                  text: modelData.action
+                  color: Theme.textDim
+                  font.pixelSize: Theme.fontSizeSmall - 2
                 }
               }
             }
           }
-
-          Text {
-            text: root.activeResultCount.toString()
-            color: Theme.textDim
-            font.pixelSize: Theme.fontSizeSmall
-          }
         }
       }
+
+      // Right column: hero search bar & spacious results pane
+      ColumnLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        spacing: 14
+
+        // Hero search bar
+        Rectangle {
+          Layout.fillWidth: true
+          Layout.preferredHeight: 54
+          radius: Theme.radiusLarge
+          color: Theme.surface
+          border.width: 1
+          border.color: searchInput.activeFocus ? root.tabAccent : Theme.border
+
+          Behavior on border.color {
+            ColorAnimation {
+              duration: 120
+            }
+          }
+
+          RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 18
+            anchors.rightMargin: 14
+            spacing: 12
+
+            Text {
+              text: ">"
+              color: root.tabAccent
+              font.pixelSize: Theme.fontSize + 4
+              font.bold: true
+            }
+
+            Item {
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.searchPlaceholder
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSize + 4
+                visible: searchInput.text.length === 0
+              }
+
+              TextInput {
+                id: searchInput
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                color: Theme.text
+                selectionColor: root.tabAccent
+                selectedTextColor: Theme.accentText
+                font.pixelSize: Theme.fontSize + 4
+                clip: true
+
+                onTextChanged: root.query = text
+
+                Keys.onEscapePressed: root.hide()
+                Keys.onDownPressed: root.moveSelection(1)
+                Keys.onUpPressed: root.moveSelection(-1)
+                Keys.onTabPressed: root.cycleTab(1)
+                Keys.onBacktabPressed: root.cycleTab(-1)
+                Keys.onReturnPressed: root.activateSelected()
+                Keys.onEnterPressed: root.activateSelected()
+                Keys.onPressed: event => {
+                  if ((event.modifiers & Qt.ControlModifier) !== 0) {
+                    if (event.key === Qt.Key_J || event.key === Qt.Key_N) {
+                      root.moveSelection(1);
+                      event.accepted = true;
+                    } else if (event.key === Qt.Key_K || event.key === Qt.Key_P) {
+                      root.moveSelection(-1);
+                      event.accepted = true;
+                    }
+                  }
+                }
+              }
+            }
+
+            Rectangle {
+              Layout.preferredWidth: countLabel.implicitWidth + 16
+              Layout.preferredHeight: 26
+              radius: Theme.radius
+              color: Theme.bg
+
+              Text {
+                id: countLabel
+                anchors.centerIn: parent
+                text: root.activeResultCount.toString() + (root.activeResultCount === 1 ? " item" : " items")
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSizeSmall - 1
+                font.weight: Font.Medium
+              }
+            }
+          }
+        }
 
       // Built-in view: Apps
       ListView {
@@ -1512,13 +1595,13 @@ PanelWindow {
 
           listView: appList
           rowIndex: index
-          height: 44
-          indicatorHeight: 22
-          leftPadding: 12
-          contentSpacing: 10
+          height: 50
+          indicatorHeight: 24
+          leftPadding: 14
+          contentSpacing: 12
           textSpacing: 1
-          leadingWidth: 26
-          leadingHeight: 26
+          leadingWidth: 30
+          leadingHeight: 30
           title: modelData.name || modelData.id
           subtitle: modelData.genericName || modelData.comment || ""
           onActivated: root.launch(modelData)
@@ -1575,8 +1658,8 @@ PanelWindow {
 
           listView: themeList
           rowIndex: index
-          leadingWidth: 74
-          leadingHeight: 34
+          leadingWidth: 84
+          leadingHeight: 36
           active: Theme.currentId === modelData.id
           accentColor: modelData.accent
           title: modelData.name
@@ -1677,10 +1760,10 @@ PanelWindow {
               Image {
                 id: itemIconImg
                 anchors.centerIn: parent
-                width: 20
-                height: 20
-                sourceSize.width: 40
-                sourceSize.height: 40
+                width: 22
+                height: 22
+                sourceSize.width: 44
+                sourceSize.height: 44
                 fillMode: Image.PreserveAspectFit
                 smooth: true
                 mipmap: true
@@ -1701,8 +1784,8 @@ PanelWindow {
 
               BookmarkIcon {
                 anchors.centerIn: parent
-                width: 20
-                height: 20
+                width: 22
+                height: 22
                 visible: itemIconImg.status !== Image.Ready && itemRow.isBookmarkMode
                 strokeColor: itemRow.selected ? root.tabAccent : Theme.textMuted
               }
@@ -1730,9 +1813,9 @@ PanelWindow {
         // Always-visible Add bookmark bar (shown on tabs with addMode: "bookmark")
         Rectangle {
           Layout.fillWidth: true
-          Layout.preferredHeight: 64
+          Layout.preferredHeight: 72
           visible: Boolean(root.activeTabObj && root.activeTabObj.writable && root.activeTabObj.addMode === "bookmark")
-          radius: Theme.radius
+          radius: Theme.radiusLarge
           color: Theme.surface
           border.width: 1
           border.color: bookmarkUrlInput.activeFocus ? Theme.accent : Theme.border
@@ -1750,7 +1833,7 @@ PanelWindow {
 
           ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 8
+            anchors.margins: 10
             spacing: 6
 
             RowLayout {
@@ -1776,12 +1859,12 @@ PanelWindow {
 
             RowLayout {
               Layout.fillWidth: true
-              spacing: 6
+              spacing: 8
 
               Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 30
-                radius: Math.max(0, Theme.radius - 2)
+                Layout.preferredHeight: 34
+                radius: Math.max(0, Theme.radius - 1)
                 color: Theme.bg
                 border.width: 1
                 border.color: bookmarkUrlInput.activeFocus ? Theme.accent : Theme.border
@@ -1795,8 +1878,8 @@ PanelWindow {
                 Text {
                   anchors.left: parent.left
                   anchors.right: parent.right
-                  anchors.leftMargin: 8
-                  anchors.rightMargin: 8
+                  anchors.leftMargin: 10
+                  anchors.rightMargin: 10
                   anchors.verticalCenter: parent.verticalCenter
                   text: "Paste URL (e.g. https://example.com)"
                   color: Theme.textDim
@@ -1808,8 +1891,8 @@ PanelWindow {
                   id: bookmarkUrlInput
                   anchors.left: parent.left
                   anchors.right: parent.right
-                  anchors.leftMargin: 8
-                  anchors.rightMargin: 8
+                  anchors.leftMargin: 10
+                  anchors.rightMargin: 10
                   anchors.verticalCenter: parent.verticalCenter
                   enabled: !root.addingBookmark
                   color: Theme.text
@@ -1830,9 +1913,9 @@ PanelWindow {
               Rectangle {
                 readonly property bool canAdd: !root.addingBookmark && bookmarkUrlInput.text.trim().length > 0
 
-                Layout.preferredWidth: 62
-                Layout.preferredHeight: 30
-                radius: Math.max(0, Theme.radius - 2)
+                Layout.preferredWidth: 72
+                Layout.preferredHeight: 34
+                radius: Math.max(0, Theme.radius - 1)
                 color: canAdd ? Theme.accent : Theme.surfaceHover
                 opacity: canAdd ? (addBtnMouse.containsMouse ? 0.9 : 1.0) : 0.7
 
