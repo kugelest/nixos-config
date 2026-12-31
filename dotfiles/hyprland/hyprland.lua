@@ -375,3 +375,15 @@ hl.window_rule({
     move  = "20 monitor_h-120",
     float = true,
 })
+
+-- Optional machine-specific overrides (linked by host home.nix if present)
+local config_home = os.getenv("XDG_CONFIG_HOME")
+if not config_home or config_home == "" then
+    config_home = (os.getenv("HOME") or "") .. "/.config"
+end
+local host_cfg = config_home .. "/hypr/host.lua"
+local host_file = io.open(host_cfg, "r")
+if host_file then
+    host_file:close()
+    dofile(host_cfg)
+end
