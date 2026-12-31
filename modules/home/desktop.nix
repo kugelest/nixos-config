@@ -19,6 +19,7 @@ in {
     quickshell-desktop
     qt6.qtdeclarative
     chromium
+    lmstudio
     opencode
     wl-clipboard
     wev
