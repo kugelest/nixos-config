@@ -3,6 +3,7 @@
   stdenvNoCC,
   makeWrapper,
   jq,
+  qt6,
   quickshell,
   coreutils,
   curl,
@@ -31,7 +32,8 @@ in
     src = ./src;
 
     nativeBuildInputs = [makeWrapper];
-    nativeCheckInputs = [jq];
+    nativeCheckInputs = [jq qt6.qtdeclarative];
+    dontWrapQtApps = true;
     doCheck = true;
 
     checkPhase = ''
@@ -39,6 +41,10 @@ in
 
       for f in qml/shell.qml qml/Launcher.qml qml/Theme.qml qml/Bar.qml qml/Notifications.qml; do
         test -s "$f" || { echo "Missing required QML file: $f"; exit 1; }
+      done
+
+      for qml in qml/*.qml; do
+        qmlformat "$qml" > /dev/null
       done
 
       for script in scripts/*.sh; do
