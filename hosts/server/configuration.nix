@@ -7,7 +7,6 @@
   imports = [
     (modulesPath + "/profiles/qemu-guest.nix")
     ../../modules/nixos/common.nix
-    ../../modules/nixos/tailscale.nix
     ../../modules/nixos/kavita.nix
   ];
 
@@ -42,8 +41,8 @@
     "sr_mod"
     "ext4"
   ];
-  boot.initrd.kernelModules = [ "virtio_gpu" ];
-  boot.kernelParams = [ "console=tty" ];
+  boot.initrd.kernelModules = ["virtio_gpu"];
+  boot.kernelParams = ["console=tty"];
 
   # Expected GPT/UEFI partition labels created during ISO installation:
   #   /dev/sda1 -> 512MiB FAT32 ESP, label "BOOT"  (mkfs.fat -F 32 -n BOOT /dev/sda1)
@@ -64,7 +63,7 @@
   };
 
   swapDevices = [
-    { device = "/dev/disk/by-label/swap"; }
+    {device = "/dev/disk/by-label/swap";}
   ];
 
   environment.systemPackages = with pkgs; [
@@ -77,8 +76,6 @@
   security.sudo.wheelNeedsPassword = false;
 
   services.qemuGuest.enable = true;
-
-  services.tailscale.extraSetFlags = [ "--ssh" ];
 
   system.stateVersion = "26.05";
 }

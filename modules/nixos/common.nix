@@ -1,5 +1,6 @@
-{ lib, ... }:
-{
+{lib, ...}: {
+  imports = [./tailscale.nix];
+
   nix.settings.experimental-features = [
     "nix-command"
     "flakes"
@@ -18,6 +19,6 @@
   users.users.stefan = {
     isNormalUser = true;
     description = "stefan";
-    extraGroups = [ "wheel" ];
+    extraGroups = ["wheel"];
   };
 }
