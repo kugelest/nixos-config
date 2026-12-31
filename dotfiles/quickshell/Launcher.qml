@@ -19,12 +19,19 @@ PanelWindow {
 
   readonly property int tabCount: 4
   readonly property string configDir: Theme.configDir
-  readonly property string bookmarkOpener: configDir + "/open-bookmark.sh"
-  readonly property string bookmarksFilePath: Theme.dataDir + "/bookmarks.json"
+  readonly property string bookmarksSeedPath: Theme.dataDir + "/bookmarks.json"
+  readonly property string bookmarksStatePath: Theme.stateDir + "/bookmarks.json"
   readonly property string powerActionsFilePath: Theme.dataDir + "/power-actions.json"
   readonly property string faviconFetcher: configDir + "/fetch-favicons.sh"
   readonly property string faviconCacheDir: Theme.stateDir + "/favicons"
   property var cachedFavicons: ({})
+  property bool stateBookmarksChecked: false
+  property bool stateBookmarksLoaded: false
+  property bool seedBookmarksLoaded: false
+  property string seedBookmarksRaw: ""
+  property bool addingBookmark: false
+  property var pendingBookmark: null
+  property string addBookmarkStatus: ""
   readonly property color tabAccent: root.activeTab === 3 ? Theme.danger : Theme.accent
   readonly property string searchPlaceholder: {
     if (root.activeTab === 1) return "Search bookmarks...";
@@ -61,19 +68,52 @@ PanelWindow {
   Process {
     id: faviconSyncProc
     stdout: StdioCollector {
-      onStreamFinished: root.applyCachedFavicons(text)
+      onStreamFinished: root.mergeCachedFavicons(text)
+    }
+  }
+
+  Process {
+    id: addBookmarkProc
+    stdout: StdioCollector {
+      onStreamFinished: root.finishAddBookmark(text)
     }
   }
 
   property var bookmarks: []
 
   FileView {
-    id: bookmarksFile
-    path: root.bookmarksFilePath
+    id: stateBookmarksFile
+    path: root.bookmarksStatePath
     preload: true
     printErrors: false
 
-    onLoaded: root.loadBookmarks(text())
+    onLoaded: {
+      const ok = root.loadBookmarks(text());
+      root.stateBookmarksChecked = true;
+      root.stateBookmarksLoaded = ok;
+      if (!ok) {
+        root.maybeApplySeedBookmarks();
+      }
+    }
+
+    onLoadFailed: {
+      root.stateBookmarksChecked = true;
+      root.stateBookmarksLoaded = false;
+      root.maybeApplySeedBookmarks();
+    }
+  }
+
+  FileView {
+    id: seedBookmarksFile
+    path: root.bookmarksSeedPath
+    preload: true
+    printErrors: false
+
+    onLoaded: {
+      root.seedBookmarksRaw = text();
+      root.seedBookmarksLoaded = true;
+      root.maybeApplySeedBookmarks();
+    }
   }
 
   property var powerActions: []
@@ -210,42 +250,186 @@ PanelWindow {
     return host;
   }
 
+  function expandCommand(cmd) {
+    const home = Quickshell.env("HOME") || "";
+    const out = [];
+    for (let i = 0; i < cmd.length; i++) {
+      const arg = String(cmd[i]);
+      if (home.length > 0 && arg.startsWith("~/")) {
+        out.push(home + arg.slice(1));
+      } else {
+        out.push(arg);
+      }
+    }
+    return out;
+  }
+
+  function extractCommandUrl(command) {
+    if (!Array.isArray(command)) return "";
+    for (let i = 0; i < command.length; i++) {
+      const arg = String(command[i]).trim();
+      if (arg.startsWith("http://") || arg.startsWith("https://")) {
+        return arg;
+      }
+    }
+    return "";
+  }
+
+  function resolveBookmarkIconSource(icon, cachedMap) {
+    if (!icon) return "";
+    const trimmed = String(icon).trim();
+    if (trimmed.length === 0) return "";
+    if (trimmed.startsWith("favicons/")) {
+      const favId = trimmed.slice("favicons/".length);
+      return (favId.length > 0 && cachedMap && cachedMap[favId])
+        ? ("file://" + root.faviconCacheDir + "/" + favId)
+        : "";
+    }
+    if (trimmed.startsWith("file://")) return trimmed;
+    if (trimmed.startsWith("~/")) {
+      return "file://" + (Quickshell.env("HOME") || "") + trimmed.slice(1);
+    }
+    if (trimmed.startsWith("/")) return "file://" + trimmed;
+    if (trimmed.startsWith("icons/")) return "file://" + root.configDir + "/" + trimmed;
+    return "file://" + Theme.stateDir + "/" + trimmed;
+  }
+
+  function parseBookmarkEntry(entry) {
+    if (!entry || typeof entry !== "object") return null;
+    const id = typeof entry.id === "string" ? entry.id.trim() : "";
+    const name = typeof entry.name === "string" ? entry.name.trim() : "";
+    const icon = typeof entry.icon === "string" ? entry.icon.trim() : "";
+    if (id.length === 0 || name.length === 0 || icon.length === 0) return null;
+    if (!Array.isArray(entry.command) || entry.command.length === 0) return null;
+    const command = [];
+    for (let j = 0; j < entry.command.length; j++) {
+      command.push(String(entry.command[j]));
+    }
+    const subtitle = typeof entry.subtitle === "string" ? entry.subtitle.trim() : "";
+    const faviconId = icon.startsWith("favicons/") ? icon.slice("favicons/".length) : "";
+    const fetchUrl = root.extractCommandUrl(command);
+    return {
+      id: id,
+      name: name,
+      subtitle: subtitle,
+      icon: icon,
+      command: command,
+      faviconId: faviconId,
+      fetchUrl: fetchUrl
+    };
+  }
+
   function loadBookmarks(rawText) {
     try {
       const parsed = JSON.parse(rawText);
-      if (!Array.isArray(parsed)) return;
+      if (!Array.isArray(parsed)) return false;
       const list = [];
       for (let i = 0; i < parsed.length; i++) {
-        const entry = parsed[i];
-        if (!entry || typeof entry !== "object") continue;
-        const url = typeof entry.url === "string" ? entry.url.trim() : "";
-        if (url.length === 0) continue;
-        const host = root.extractHost(url);
-        const name = (typeof entry.name === "string" && entry.name.trim().length > 0)
-          ? entry.name.trim()
-          : (host || url);
-        const rawId = (typeof entry.id === "string" && entry.id.trim().length > 0)
-          ? entry.id.trim()
-          : (name || host).toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-        if (!rawId) continue;
-        const matchHost = (typeof entry.matchHost === "string" && entry.matchHost.trim().length > 0)
-          ? entry.matchHost.trim()
-          : host;
-        const subtitle = (typeof entry.subtitle === "string" && entry.subtitle.trim().length > 0)
-          ? entry.subtitle.trim()
-          : (host || url);
-        list.push({
-          id: rawId,
-          name: name,
-          url: url,
-          matchHost: matchHost,
-          subtitle: subtitle
-        });
+        const item = root.parseBookmarkEntry(parsed[i]);
+        if (item) list.push(item);
       }
       root.bookmarks = list;
       root.syncFavicons();
+      return true;
     } catch (e) {
-      // Ignore malformed bookmarks file
+      return false;
+    }
+  }
+
+  function maybeApplySeedBookmarks() {
+    if (!root.stateBookmarksChecked || root.stateBookmarksLoaded || !root.seedBookmarksLoaded) return;
+    if (root.loadBookmarks(root.seedBookmarksRaw)) {
+      root.stateBookmarksLoaded = true;
+      root.saveBookmarks();
+    }
+  }
+
+  function saveBookmarks() {
+    const serialized = [];
+    for (let i = 0; i < root.bookmarks.length; i++) {
+      const b = root.bookmarks[i];
+      serialized.push({
+        id: b.id,
+        name: b.name,
+        subtitle: b.subtitle || "",
+        icon: b.icon,
+        command: b.command
+      });
+    }
+    const payload = JSON.stringify(serialized, null, 2);
+    const script =
+      "mkdir -p \"$1\" && printf '%s\\n' \"$2\" > \"$1/bookmarks.json.tmp\" && mv -f \"$1/bookmarks.json.tmp\" \"$1/bookmarks.json\"";
+    Quickshell.execDetached(["sh", "-c", script, "qs-bookmarks", Theme.stateDir, payload]);
+  }
+
+  function uniqueBookmarkId(base) {
+    let slug = String(base || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+    if (slug.length === 0) slug = "bookmark";
+    const used = {};
+    for (let i = 0; i < root.bookmarks.length; i++) {
+      used[root.bookmarks[i].id] = true;
+    }
+    if (!used[slug]) return slug;
+    let n = 2;
+    while (used[slug + "-" + n]) n++;
+    return slug + "-" + n;
+  }
+
+  function submitNewBookmark() {
+    if (root.addingBookmark) return;
+    let rawUrl = (bookmarkUrlInput.text || "").trim();
+    if (rawUrl.length === 0) {
+      root.addBookmarkStatus = "Enter a URL";
+      bookmarkUrlInput.forceActiveFocus();
+      return;
+    }
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawUrl)) {
+      rawUrl = "https://" + rawUrl;
+    }
+    const host = root.extractHost(rawUrl);
+    if (host.length === 0) {
+      root.addBookmarkStatus = "Invalid URL";
+      bookmarkUrlInput.forceActiveFocus();
+      return;
+    }
+    const rawName = (bookmarkNameInput.text || "").trim();
+    const name = rawName.length > 0 ? rawName : host;
+    const id = root.uniqueBookmarkId(rawName.length > 0 ? rawName : host);
+    const entry = root.parseBookmarkEntry({
+      id: id,
+      name: name,
+      subtitle: host,
+      icon: "favicons/" + id,
+      command: [
+        "sh",
+        "~/.config/quickshell/open-bookmark.sh",
+        rawUrl,
+        host
+      ]
+    });
+    if (!entry) return;
+
+    root.pendingBookmark = entry;
+    root.addingBookmark = true;
+    root.addBookmarkStatus = "Fetching icon...";
+    addBookmarkProc.exec(["sh", root.faviconFetcher, root.faviconCacheDir, entry.faviconId, rawUrl]);
+  }
+
+  function finishAddBookmark(output) {
+    root.mergeCachedFavicons(output);
+    if (root.pendingBookmark) {
+      const next = root.bookmarks.slice();
+      next.push(root.pendingBookmark);
+      root.bookmarks = next;
+      root.saveBookmarks();
+      bookmarkNameInput.text = "";
+      bookmarkUrlInput.text = "";
+      root.addBookmarkStatus = "";
+      root.pendingBookmark = null;
+      root.addingBookmark = false;
+      root.focusSearch();
+    } else {
+      root.addingBookmark = false;
     }
   }
 
@@ -295,8 +479,12 @@ PanelWindow {
     }
   }
 
-  function applyCachedFavicons(output) {
+  function mergeCachedFavicons(output) {
     const next = {};
+    const existingKeys = Object.keys(root.cachedFavicons || {});
+    for (let i = 0; i < existingKeys.length; i++) {
+      next[existingKeys[i]] = root.cachedFavicons[existingKeys[i]];
+    }
     const lines = (output || "").split("\n");
     for (let i = 0; i < lines.length; i++) {
       const id = lines[i].trim();
@@ -310,7 +498,7 @@ PanelWindow {
   function hasMissingFavicons() {
     for (let i = 0; i < root.bookmarks.length; i++) {
       const b = root.bookmarks[i];
-      if (b && b.id && b.url && !root.cachedFavicons[b.id]) {
+      if (b && b.faviconId && b.fetchUrl && !root.cachedFavicons[b.faviconId]) {
         return true;
       }
     }
@@ -322,9 +510,9 @@ PanelWindow {
     const cmd = ["sh", root.faviconFetcher, root.faviconCacheDir];
     for (let i = 0; i < root.bookmarks.length; i++) {
       const b = root.bookmarks[i];
-      if (b && b.id && b.url) {
-        cmd.push(b.id);
-        cmd.push(b.url);
+      if (b && b.faviconId) {
+        cmd.push(b.faviconId);
+        cmd.push(b.fetchUrl || "");
       }
     }
     if (cmd.length > 3) {
@@ -334,6 +522,7 @@ PanelWindow {
 
   function switchTab(tab) {
     root.activeTab = ((tab % root.tabCount) + root.tabCount) % root.tabCount;
+    root.addBookmarkStatus = "";
     if (root.activeTab === 1 && root.hasMissingFavicons()) {
       root.syncFavicons();
     }
@@ -364,6 +553,7 @@ PanelWindow {
     }
     root.query = "";
     searchInput.text = "";
+    root.addBookmarkStatus = "";
     root.activeTab = targetTab;
     if (root.activeTab === 1 && root.hasMissingFavicons()) {
       root.syncFavicons();
@@ -439,10 +629,10 @@ PanelWindow {
   }
 
   function openBookmark(entry) {
-    if (!entry || !entry.url) return;
-    root.recordUsage("bookmarks", entry.id || entry.url);
+    if (!entry || !Array.isArray(entry.command) || entry.command.length === 0) return;
+    root.recordUsage("bookmarks", entry.id || entry.name);
     root.hide();
-    Quickshell.execDetached(["sh", root.bookmarkOpener, entry.url, entry.matchHost || ""]);
+    Quickshell.execDetached(root.expandCommand(entry.command));
   }
 
   function openSelectedBookmark() {
@@ -469,7 +659,7 @@ PanelWindow {
     if (!entry || !Array.isArray(entry.command) || entry.command.length === 0) return;
     root.recordUsage("power", entry.id || entry.name);
     root.hide();
-    Quickshell.execDetached(entry.command);
+    Quickshell.execDetached(root.expandCommand(entry.command));
   }
 
   function runSelectedPower() {
@@ -592,8 +782,8 @@ PanelWindow {
       const name = (bookmark.name || "").toLowerCase();
       const id = (bookmark.id || "").toLowerCase();
       const subtitle = (bookmark.subtitle || "").toLowerCase();
-      const url = (bookmark.url || "").toLowerCase();
-      const freq = root.entryFrecency(usageMap, bookmark.id || bookmark.url, now);
+      const commandText = Array.isArray(bookmark.command) ? bookmark.command.join(" ").toLowerCase() : "";
+      const freq = root.entryFrecency(usageMap, bookmark.id || bookmark.name, now);
 
       let rank = -1;
       if (q.length === 0) {
@@ -602,7 +792,7 @@ PanelWindow {
         rank = 0;
       } else if (name.indexOf(q) !== -1 || id.indexOf(q) !== -1) {
         rank = 1;
-      } else if (subtitle.indexOf(q) !== -1 || url.indexOf(q) !== -1) {
+      } else if (subtitle.indexOf(q) !== -1 || commandText.indexOf(q) !== -1) {
         rank = 2;
       }
 
@@ -1090,131 +1280,326 @@ PanelWindow {
       }
 
       // Tab 1: Bookmarks
-      ListView {
-        id: bookmarkList
+      ColumnLayout {
+        id: bookmarksTab
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: root.activeTab === 1
-        clip: true
-        spacing: 6
-        currentIndex: 0
-        highlightFollowsCurrentItem: true
-        boundsBehavior: Flickable.StopAtBounds
-        model: root.filteredBookmarks
+        spacing: 8
 
-        delegate: Rectangle {
-          id: bookmarkRow
-          required property var modelData
-          required property int index
+        ListView {
+          id: bookmarkList
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          clip: true
+          spacing: 6
+          currentIndex: 0
+          highlightFollowsCurrentItem: true
+          boundsBehavior: Flickable.StopAtBounds
+          model: root.filteredBookmarks
 
-          readonly property bool selected: bookmarkList.currentIndex === index
+          delegate: Rectangle {
+            id: bookmarkRow
+            required property var modelData
+            required property int index
 
-          width: bookmarkList.width
-          height: 54
-          radius: Theme.radius
-          color: {
-            if (selected) return Theme.surfaceHover;
-            if (bookmarkMouse.containsMouse) return Theme.surface;
-            return "transparent";
+            readonly property bool selected: bookmarkList.currentIndex === index
+
+            width: bookmarkList.width
+            height: 54
+            radius: Theme.radius
+            color: {
+              if (selected) return Theme.surfaceHover;
+              if (bookmarkMouse.containsMouse) return Theme.surface;
+              return "transparent";
+            }
+
+            Behavior on color {
+              ColorAnimation {
+                duration: 120
+              }
+            }
+
+            Rectangle {
+              visible: bookmarkRow.selected
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              width: 3
+              height: 26
+              radius: Math.min(2, Theme.radius)
+              color: Theme.accent
+            }
+
+            RowLayout {
+              anchors.fill: parent
+              anchors.leftMargin: 14
+              anchors.rightMargin: 12
+              spacing: 12
+
+              Rectangle {
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 34
+                Layout.alignment: Qt.AlignVCenter
+                radius: Theme.radius
+                color: bookmarkRow.selected ? Theme.bg : Theme.surface
+
+                Image {
+                  id: bookmarkFavicon
+                  anchors.centerIn: parent
+                  width: 20
+                  height: 20
+                  sourceSize.width: 40
+                  sourceSize.height: 40
+                  fillMode: Image.PreserveAspectFit
+                  smooth: true
+                  mipmap: true
+                  asynchronous: true
+                  cache: true
+                  source: root.resolveBookmarkIconSource(bookmarkRow.modelData.icon, root.cachedFavicons)
+                  visible: status === Image.Ready
+                }
+
+                BookmarkIcon {
+                  anchors.centerIn: parent
+                  width: 20
+                  height: 20
+                  visible: bookmarkFavicon.status !== Image.Ready
+                  strokeColor: (bookmarkRow.selected || bookmarkMouse.containsMouse) ? Theme.accent : Theme.textMuted
+                }
+              }
+
+              ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 2
+
+                Text {
+                  Layout.fillWidth: true
+                  text: bookmarkRow.modelData.name
+                  color: Theme.text
+                  font.pixelSize: Theme.fontSize
+                  font.weight: bookmarkRow.selected ? Font.DemiBold : Font.Normal
+                  elide: Text.ElideRight
+                  maximumLineCount: 1
+                }
+
+                Text {
+                  Layout.fillWidth: true
+                  text: bookmarkRow.modelData.subtitle
+                  color: Theme.textMuted
+                  font.pixelSize: Theme.fontSizeSmall - 1
+                  elide: Text.ElideRight
+                  maximumLineCount: 1
+                }
+              }
+            }
+
+            MouseArea {
+              id: bookmarkMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.openBookmark(bookmarkRow.modelData)
+            }
           }
 
-          Behavior on color {
+          Text {
+            anchors.centerIn: parent
+            visible: bookmarkList.count === 0
+            text: "No matching bookmarks"
+            color: Theme.textMuted
+            font.pixelSize: Theme.fontSize
+          }
+        }
+
+        // Always-visible Add bookmark bar
+        Rectangle {
+          Layout.fillWidth: true
+          Layout.preferredHeight: 64
+          radius: Theme.radius
+          color: Theme.surface
+          border.width: 1
+          border.color: (bookmarkNameInput.activeFocus || bookmarkUrlInput.activeFocus) ? Theme.accent : Theme.border
+
+          Behavior on border.color {
             ColorAnimation {
               duration: 120
             }
           }
 
-          Rectangle {
-            visible: bookmarkRow.selected
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: 3
-            height: 26
-            radius: Math.min(2, Theme.radius)
-            color: Theme.accent
+          // Swallow clicks so clicking the form doesn't bounce focus back to searchInput
+          MouseArea {
+            anchors.fill: parent
           }
 
-          RowLayout {
+          ColumnLayout {
             anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 12
-            spacing: 12
+            anchors.margins: 8
+            spacing: 6
 
-            Rectangle {
-              Layout.preferredWidth: 34
-              Layout.preferredHeight: 34
-              Layout.alignment: Qt.AlignVCenter
-              radius: Theme.radius
-              color: bookmarkRow.selected ? Theme.bg : Theme.surface
-
-              Image {
-                id: bookmarkFavicon
-                anchors.centerIn: parent
-                width: 20
-                height: 20
-                sourceSize.width: 40
-                sourceSize.height: 40
-                fillMode: Image.PreserveAspectFit
-                smooth: true
-                mipmap: true
-                asynchronous: true
-                cache: true
-                source: root.cachedFavicons[bookmarkRow.modelData.id]
-                  ? ("file://" + root.faviconCacheDir + "/" + bookmarkRow.modelData.id)
-                  : ""
-                visible: status === Image.Ready
-              }
-
-              BookmarkIcon {
-                anchors.centerIn: parent
-                width: 20
-                height: 20
-                visible: bookmarkFavicon.status !== Image.Ready
-                strokeColor: (bookmarkRow.selected || bookmarkMouse.containsMouse) ? Theme.accent : Theme.textMuted
-              }
-            }
-
-            ColumnLayout {
+            RowLayout {
               Layout.fillWidth: true
-              Layout.alignment: Qt.AlignVCenter
-              spacing: 2
 
               Text {
-                Layout.fillWidth: true
-                text: bookmarkRow.modelData.name
-                color: Theme.text
-                font.pixelSize: Theme.fontSize
-                font.weight: bookmarkRow.selected ? Font.DemiBold : Font.Normal
-                elide: Text.ElideRight
-                maximumLineCount: 1
-              }
-
-              Text {
-                Layout.fillWidth: true
-                text: bookmarkRow.modelData.subtitle
+                text: "Add bookmark"
                 color: Theme.textMuted
                 font.pixelSize: Theme.fontSizeSmall - 1
-                elide: Text.ElideRight
-                maximumLineCount: 1
+                font.weight: Font.Medium
+              }
+
+              Item {
+                Layout.fillWidth: true
+              }
+
+              Text {
+                text: root.addBookmarkStatus.length > 0 ? root.addBookmarkStatus : "Enter to save"
+                color: root.addBookmarkStatus.length > 0 ? Theme.accent : Theme.textDim
+                font.pixelSize: Theme.fontSizeSmall - 2
+              }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 6
+
+              Rectangle {
+                Layout.preferredWidth: 130
+                Layout.preferredHeight: 30
+                radius: Math.max(0, Theme.radius - 2)
+                color: Theme.bg
+                border.width: 1
+                border.color: bookmarkNameInput.activeFocus ? Theme.accent : Theme.border
+
+                MouseArea {
+                  anchors.fill: parent
+                  cursorShape: Qt.IBeamCursor
+                  onClicked: bookmarkNameInput.forceActiveFocus()
+                }
+
+                Text {
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.leftMargin: 8
+                  anchors.rightMargin: 8
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: "Name"
+                  color: Theme.textDim
+                  font.pixelSize: Theme.fontSizeSmall
+                  visible: bookmarkNameInput.text.length === 0
+                }
+
+                TextInput {
+                  id: bookmarkNameInput
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.leftMargin: 8
+                  anchors.rightMargin: 8
+                  anchors.verticalCenter: parent.verticalCenter
+                  enabled: !root.addingBookmark
+                  color: Theme.text
+                  selectionColor: Theme.accent
+                  selectedTextColor: Theme.accentText
+                  font.pixelSize: Theme.fontSizeSmall
+                  clip: true
+
+                  onTextChanged: root.addBookmarkStatus = ""
+                  Keys.onEscapePressed: root.hide()
+                  Keys.onTabPressed: bookmarkUrlInput.forceActiveFocus()
+                  Keys.onBacktabPressed: searchInput.forceActiveFocus()
+                  Keys.onReturnPressed: {
+                    if (bookmarkUrlInput.text.trim().length > 0) {
+                      root.submitNewBookmark();
+                    } else {
+                      bookmarkUrlInput.forceActiveFocus();
+                    }
+                  }
+                  Keys.onEnterPressed: {
+                    if (bookmarkUrlInput.text.trim().length > 0) {
+                      root.submitNewBookmark();
+                    } else {
+                      bookmarkUrlInput.forceActiveFocus();
+                    }
+                  }
+                }
+              }
+
+              Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 30
+                radius: Math.max(0, Theme.radius - 2)
+                color: Theme.bg
+                border.width: 1
+                border.color: bookmarkUrlInput.activeFocus ? Theme.accent : Theme.border
+
+                MouseArea {
+                  anchors.fill: parent
+                  cursorShape: Qt.IBeamCursor
+                  onClicked: bookmarkUrlInput.forceActiveFocus()
+                }
+
+                Text {
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.leftMargin: 8
+                  anchors.rightMargin: 8
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: "https://example.com"
+                  color: Theme.textDim
+                  font.pixelSize: Theme.fontSizeSmall
+                  visible: bookmarkUrlInput.text.length === 0
+                }
+
+                TextInput {
+                  id: bookmarkUrlInput
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.leftMargin: 8
+                  anchors.rightMargin: 8
+                  anchors.verticalCenter: parent.verticalCenter
+                  enabled: !root.addingBookmark
+                  color: Theme.text
+                  selectionColor: Theme.accent
+                  selectedTextColor: Theme.accentText
+                  font.pixelSize: Theme.fontSizeSmall
+                  clip: true
+
+                  onTextChanged: root.addBookmarkStatus = ""
+                  Keys.onEscapePressed: root.hide()
+                  Keys.onTabPressed: searchInput.forceActiveFocus()
+                  Keys.onBacktabPressed: bookmarkNameInput.forceActiveFocus()
+                  Keys.onReturnPressed: root.submitNewBookmark()
+                  Keys.onEnterPressed: root.submitNewBookmark()
+                }
+              }
+
+              Rectangle {
+                readonly property bool canAdd: !root.addingBookmark && bookmarkUrlInput.text.trim().length > 0
+
+                Layout.preferredWidth: 62
+                Layout.preferredHeight: 30
+                radius: Math.max(0, Theme.radius - 2)
+                color: canAdd ? Theme.accent : Theme.surfaceHover
+                opacity: canAdd ? (addBtnMouse.containsMouse ? 0.9 : 1.0) : 0.7
+
+                Text {
+                  anchors.centerIn: parent
+                  text: root.addingBookmark ? "..." : "+ Add"
+                  color: parent.canAdd ? Theme.accentText : Theme.textDim
+                  font.pixelSize: Theme.fontSizeSmall - 1
+                  font.weight: Font.DemiBold
+                }
+
+                MouseArea {
+                  id: addBtnMouse
+                  anchors.fill: parent
+                  enabled: parent.canAdd
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.submitNewBookmark()
+                }
               }
             }
           }
-
-          MouseArea {
-            id: bookmarkMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.openBookmark(bookmarkRow.modelData)
-          }
-        }
-
-        Text {
-          anchors.centerIn: parent
-          visible: bookmarkList.count === 0
-          text: "No matching bookmarks"
-          color: Theme.textMuted
-          font.pixelSize: Theme.fontSize
         }
       }
 
