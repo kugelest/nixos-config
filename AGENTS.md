@@ -32,9 +32,10 @@ Guidance for AI coding agents working in this NixOS + Home Manager flake reposit
 - In addition to Git exposure, everything in the flake is copied to the world-readable `/nix/store`. Generate or inject runtime secrets outside the repository and Nix store (see `kavita-token-init` in `modules/nixos/kavita.nix`).
 - Always review staged changes before committing to ensure no sensitive secrets are included.
 
-### 5. Always Commit and Push Changes Automatically
-- After completing and verifying changes, always stage (`git add`), commit with a clear, concise message, and `git push` automatically without waiting to be asked.
-- Verify no sensitive secrets are included before committing and pushing.
+### 5. Always Commit Changes Automatically (Do Not Auto-Push)
+- After completing and verifying changes, always stage (`git add`) and commit with a clear, concise message automatically without waiting to be asked.
+- Do **not** run `git push` automatically; only push when explicitly requested.
+- Verify no sensitive secrets are included before committing.
 
 ## Repository Structure
 
