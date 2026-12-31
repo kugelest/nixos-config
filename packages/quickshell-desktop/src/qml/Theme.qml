@@ -8,13 +8,18 @@ Singleton {
   id: root
 
   readonly property string configDir: {
+    const rootEnv = Quickshell.env("QS_DESKTOP_ROOT");
+    if (rootEnv && rootEnv.length > 0) return rootEnv.replace(/\/+$/, "");
     const envPath = Quickshell.env("QS_CONFIG_PATH");
-    if (envPath && envPath.length > 0) return envPath.replace(/\/+$/, "");
-    const resolved = String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "").replace(/\/+$/, "");
+    if (envPath && envPath.length > 0) {
+      return envPath.replace(/\/+$/, "").replace(/\/qml$/, "");
+    }
+    const resolved = String(Qt.resolvedUrl("..")).replace(/^file:\/\//, "").replace(/\/+$/, "");
     if (resolved.length > 0) return resolved;
     return (Quickshell.env("HOME") || "") + "/.config/quickshell";
   }
   readonly property string dataDir: configDir + "/data"
+  readonly property string scriptsDir: configDir + "/scripts"
   readonly property string stateDir: (Quickshell.env("HOME") || "") + "/.local/state/quickshell"
   property string currentId: "midnight"
 

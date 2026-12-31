@@ -17,9 +17,9 @@ PanelWindow {
   property var sortUsage: ({})
   property real sortNow: Date.now()
 
-  readonly property string tabLoaderScript: Theme.configDir + "/load-tabs.sh"
-  readonly property string faviconFetcher: Theme.configDir + "/fetch-favicons.sh"
-  readonly property string bookmarkFetcher: Theme.configDir + "/fetch-bookmark.sh"
+  readonly property string tabLoaderScript: Theme.scriptsDir + "/load-tabs.sh"
+  readonly property string faviconFetcher: Theme.scriptsDir + "/fetch-favicons.sh"
+  readonly property string bookmarkFetcher: Theme.scriptsDir + "/fetch-bookmark.sh"
   readonly property string faviconCacheDir: Theme.stateDir + "/favicons"
   property var cachedFavicons: ({})
   property bool addingBookmark: false
@@ -244,6 +244,9 @@ PanelWindow {
 
   function expandHomePath(p) {
     const str = String(p || "");
+    if (str.startsWith("$QS_DESKTOP_ROOT/")) {
+      return Theme.configDir + str.slice("$QS_DESKTOP_ROOT".length);
+    }
     if (str.startsWith("$QS_CONFIG_PATH/")) {
       return Theme.configDir + str.slice("$QS_CONFIG_PATH".length);
     }
@@ -259,7 +262,7 @@ PanelWindow {
 
   function expandCommand(cmd) {
     if (cmd.length >= 2 && String(cmd[0]) === "sh" && String(cmd[1]).endsWith("/open-bookmark.sh")) {
-      const out = ["sh", Theme.configDir + "/open-bookmark.sh"];
+      const out = ["sh", Theme.scriptsDir + "/open-bookmark.sh"];
       for (let i = 2; i < cmd.length; i++) {
         out.push(root.expandHomePath(cmd[i]));
       }
@@ -280,7 +283,7 @@ PanelWindow {
       return "~/.local/state/quickshell/" + trimmed;
     }
     if (trimmed.startsWith("icons/")) {
-      return "$QS_CONFIG_PATH/" + trimmed;
+      return "$QS_DESKTOP_ROOT/" + trimmed;
     }
     return trimmed;
   }
