@@ -18,10 +18,10 @@ PanelWindow {
   property real sortNow: Date.now()
 
   readonly property int tabCount: 4
-  readonly property string configDir: (Quickshell.env("HOME") || "") + "/.config/quickshell"
+  readonly property string configDir: Theme.configDir
   readonly property string bookmarkOpener: configDir + "/open-bookmark.sh"
-  readonly property string bookmarksFilePath: configDir + "/bookmarks.json"
-  readonly property string powerActionsFilePath: configDir + "/power-actions.json"
+  readonly property string bookmarksFilePath: Theme.dataDir + "/bookmarks.json"
+  readonly property string powerActionsFilePath: Theme.dataDir + "/power-actions.json"
   readonly property string faviconFetcher: configDir + "/fetch-favicons.sh"
   readonly property string faviconCacheDir: Theme.stateDir + "/favicons"
   property var cachedFavicons: ({})
