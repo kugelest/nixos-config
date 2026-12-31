@@ -29,22 +29,40 @@ in
     libnotify
     networkmanagerapplet
     wifitui
-    overskride
+    bluetui
   ];
 
-  xdg.desktopEntries.wifitui = {
-    name = "Wi-Fi";
-    genericName = "Wi-Fi Manager";
-    comment = "Scan and connect to Wi-Fi networks";
-    exec = "wifitui";
-    icon = "network-wireless";
-    terminal = true;
-    categories = [
-      "Network"
-      "Settings"
-    ];
-    settings = {
-      Keywords = "wifi;wlan;network;wireless;";
+  xdg.desktopEntries = {
+    wifitui = {
+      name = "Wi-Fi";
+      genericName = "Wi-Fi Manager";
+      comment = "Scan and connect to Wi-Fi networks";
+      exec = "wifitui";
+      icon = "network-wireless";
+      terminal = true;
+      categories = [
+        "Network"
+        "Settings"
+      ];
+      settings = {
+        Keywords = "wifi;wlan;network;wireless;";
+      };
+    };
+
+    bluetui = {
+      name = "Bluetooth";
+      genericName = "Bluetooth Manager";
+      comment = "Scan, pair, and connect Bluetooth devices";
+      exec = "bluetui";
+      icon = "bluetooth";
+      terminal = true;
+      categories = [
+        "Network"
+        "Settings"
+      ];
+      settings = {
+        Keywords = "bluetooth;bt;audio;wireless;";
+      };
     };
   };
 
