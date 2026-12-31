@@ -40,7 +40,13 @@ in {
     networkmanagerapplet
     wifitui
     bluetui
+    inter
+    noto-fonts
+    noto-fonts-color-emoji
+    nerd-fonts.jetbrains-mono
   ];
+
+  fonts.fontconfig.enable = true;
 
   xdg.desktopEntries = {
     wifitui = {
@@ -87,18 +93,31 @@ in {
     ".config/opencode/opencode.jsonc" = {
       source = "${dotfiles}/opencode/opencode.jsonc";
     };
+    ".config/fontconfig/fonts.conf" = {
+      source = "${dotfiles}/fontconfig/fonts.conf";
+    };
   };
 
-  dconf.settings."org/gnome/desktop/interface".color-scheme = "prefer-dark";
+  dconf.settings."org/gnome/desktop/interface" = {
+    color-scheme = "prefer-dark";
+    font-name = "Inter 11";
+    document-font-name = "Inter 11";
+    monospace-font-name = "JetBrainsMono Nerd Font 10";
+    font-antialiasing = "rgba";
+    font-hinting = "slight";
+    font-rgba-order = "rgb";
+  };
 
   home.sessionVariables = {
     NIXOS_OZONE_WL = "1";
     ELECTRON_OZONE_PLATFORM_HINT = "auto";
+    FREETYPE_PROPERTIES = "cff:no-stem-darkening=0 autofitter:no-stem-darkening=0";
   };
 
   systemd.user.sessionVariables = {
     NIXOS_OZONE_WL = "1";
     ELECTRON_OZONE_PLATFORM_HINT = "auto";
+    FREETYPE_PROPERTIES = "cff:no-stem-darkening=0 autofitter:no-stem-darkening=0";
   };
 
   systemd.user.startServices = "sd-switch";
