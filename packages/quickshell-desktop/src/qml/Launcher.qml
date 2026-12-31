@@ -16,6 +16,7 @@ PanelWindow {
   property var usageStats: ({})
   property var sortUsage: ({})
   property real sortNow: Date.now()
+  property point lastHoverPos: Qt.point(-1, -1)
 
   readonly property string tabLoaderScript: Theme.scriptsDir + "/load-tabs.sh"
   readonly property string faviconFetcher: Theme.scriptsDir + "/fetch-favicons.sh"
@@ -776,6 +777,7 @@ PanelWindow {
   function switchTabById(tabId) {
     root.activeTabId = tabId;
     root.addBookmarkStatus = "";
+    root.lastHoverPos = Qt.point(-1, -1);
     if (root.tabHasMissingFavicons(root.activeTabObj)) {
       root.syncFavicons();
     }
@@ -814,6 +816,7 @@ PanelWindow {
     root.query = "";
     searchInput.text = "";
     root.addBookmarkStatus = "";
+    root.lastHoverPos = Qt.point(-1, -1);
     root.activeTabId = targetId;
     if (root.tabHasMissingFavicons(root.activeTabObj)) {
       root.syncFavicons();
@@ -871,6 +874,17 @@ PanelWindow {
 
   function togglePower() {
     root.toggleTabById("power");
+  }
+
+  function handleRowHover(list, index, item, mouseX, mouseY) {
+    const pt = item.mapToItem(card, mouseX, mouseY);
+    if (Math.abs(pt.x - root.lastHoverPos.x) < 1 && Math.abs(pt.y - root.lastHoverPos.y) < 1) {
+      return;
+    }
+    root.lastHoverPos = pt;
+    if (list.currentIndex !== index) {
+      list.currentIndex = index;
+    }
   }
 
   function moveSelection(delta) {
@@ -1394,11 +1408,7 @@ PanelWindow {
           width: appList.width
           height: 44
           radius: Theme.radius
-          color: {
-            if (selected) return Theme.surfaceHover;
-            if (rowMouse.containsMouse) return Theme.surface;
-            return "transparent";
-          }
+          color: selected ? Theme.surfaceHover : "transparent"
 
           Rectangle {
             visible: appRow.selected
@@ -1472,6 +1482,7 @@ PanelWindow {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
+            onPositionChanged: mouse => root.handleRowHover(appList, appRow.index, appRow, mouse.x, mouse.y)
             onClicked: root.launch(appRow.modelData)
           }
         }
@@ -1509,11 +1520,7 @@ PanelWindow {
           width: themeList.width
           height: 54
           radius: Theme.radius
-          color: {
-            if (selected) return Theme.surfaceHover;
-            if (themeMouse.containsMouse || isActive) return Theme.surface;
-            return "transparent";
-          }
+          color: selected ? Theme.surfaceHover : (isActive ? Theme.surface : "transparent")
           border.width: isActive ? 1 : 0
           border.color: Theme.accent
 
@@ -1622,6 +1629,7 @@ PanelWindow {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
+            onPositionChanged: mouse => root.handleRowHover(themeList, themeRow.index, themeRow, mouse.x, mouse.y)
             onClicked: {
               themeList.currentIndex = themeRow.index;
               root.selectTheme(themeRow.modelData.id);
@@ -1671,11 +1679,7 @@ PanelWindow {
             width: jsonList.width
             height: 54
             radius: Theme.radius
-            color: {
-              if (selected) return Theme.surfaceHover;
-              if (itemMouse.containsMouse) return Theme.surface;
-              return "transparent";
-            }
+            color: selected ? Theme.surfaceHover : "transparent"
 
             Behavior on color {
               ColorAnimation {
@@ -1728,7 +1732,7 @@ PanelWindow {
                   visible: itemIconImg.status === Image.Ready && itemRow.tintIcon
                   brightness: 1.0
                   colorization: 1.0
-                  colorizationColor: (itemRow.selected || itemMouse.containsMouse) ? root.tabAccent : Theme.textMuted
+                  colorizationColor: itemRow.selected ? root.tabAccent : Theme.textMuted
                 }
 
                 BookmarkIcon {
@@ -1736,14 +1740,14 @@ PanelWindow {
                   width: 20
                   height: 20
                   visible: itemIconImg.status !== Image.Ready && itemRow.isBookmarkMode
-                  strokeColor: (itemRow.selected || itemMouse.containsMouse) ? root.tabAccent : Theme.textMuted
+                  strokeColor: itemRow.selected ? root.tabAccent : Theme.textMuted
                 }
 
                 Text {
                   anchors.centerIn: parent
                   visible: itemIconImg.status !== Image.Ready && !itemRow.isBookmarkMode
                   text: (itemRow.modelData.name || "?").charAt(0).toUpperCase()
-                  color: (itemRow.selected || itemMouse.containsMouse) ? root.tabAccent : Theme.textMuted
+                  color: itemRow.selected ? root.tabAccent : Theme.textMuted
                   font.pixelSize: Theme.fontSizeSmall
                   font.bold: true
                 }
@@ -1781,6 +1785,7 @@ PanelWindow {
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
+              onPositionChanged: mouse => root.handleRowHover(jsonList, itemRow.index, itemRow, mouse.x, mouse.y)
               onClicked: {
                 if (root.activeTabObj) {
                   root.runJsonItem(root.activeTabObj.id, itemRow.modelData);
