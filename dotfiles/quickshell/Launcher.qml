@@ -18,6 +18,7 @@ PanelWindow {
 
   readonly property int tabCount: 4
   readonly property string bookmarkOpener: (Quickshell.env("HOME") || "") + "/.config/quickshell/open-bookmark.sh"
+  readonly property string bookmarksFilePath: (Quickshell.env("HOME") || "") + "/.config/quickshell/bookmarks.json"
   readonly property string faviconFetcher: (Quickshell.env("HOME") || "") + "/.config/quickshell/fetch-favicons.sh"
   readonly property string faviconCacheDir: Theme.stateDir + "/favicons"
   property var cachedFavicons: ({})
@@ -61,48 +62,16 @@ PanelWindow {
     }
   }
 
-  readonly property var bookmarks: [
-    {
-      id: "youtube",
-      name: "YouTube",
-      url: "https://www.youtube.com",
-      matchHost: "youtube.com",
-      subtitle: "youtube.com",
-      accent: Theme.danger
-    },
-    {
-      id: "mdblist",
-      name: "MDBList",
-      url: "https://mdblist.com",
-      matchHost: "mdblist.com",
-      subtitle: "mdblist.com",
-      accent: Theme.warning
-    },
-    {
-      id: "gemini",
-      name: "Gemini",
-      url: "https://gemini.google.com",
-      matchHost: "gemini.google.com",
-      subtitle: "gemini.google.com",
-      accent: Theme.accent
-    },
-    {
-      id: "antigravity",
-      name: "Antigravity",
-      url: "https://antigravity.google.com",
-      matchHost: "antigravity.google.com",
-      subtitle: "antigravity.google.com",
-      accent: Theme.success
-    },
-    {
-      id: "reddit",
-      name: "Reddit",
-      url: "https://www.reddit.com",
-      matchHost: "reddit.com",
-      subtitle: "reddit.com",
-      accent: Theme.warning
-    }
-  ]
+  property var bookmarks: []
+
+  FileView {
+    id: bookmarksFile
+    path: root.bookmarksFilePath
+    preload: true
+    printErrors: false
+
+    onLoaded: root.loadBookmarks(text())
+  }
 
   readonly property var powerActions: [
     {
@@ -328,6 +297,53 @@ PanelWindow {
     });
   }
 
+  function extractHost(url) {
+    if (!url) return "";
+    let host = String(url).trim().replace(/^[a-zA-Z0-9+.-]+:\/\//, "");
+    host = host.replace(/[\/:?#].*$/, "").toLowerCase();
+    host = host.replace(/^www\./, "");
+    return host;
+  }
+
+  function loadBookmarks(rawText) {
+    try {
+      const parsed = JSON.parse(rawText);
+      if (!Array.isArray(parsed)) return;
+      const list = [];
+      for (let i = 0; i < parsed.length; i++) {
+        const entry = parsed[i];
+        if (!entry || typeof entry !== "object") continue;
+        const url = typeof entry.url === "string" ? entry.url.trim() : "";
+        if (url.length === 0) continue;
+        const host = root.extractHost(url);
+        const name = (typeof entry.name === "string" && entry.name.trim().length > 0)
+          ? entry.name.trim()
+          : (host || url);
+        const rawId = (typeof entry.id === "string" && entry.id.trim().length > 0)
+          ? entry.id.trim()
+          : (name || host).toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+        if (!rawId) continue;
+        const matchHost = (typeof entry.matchHost === "string" && entry.matchHost.trim().length > 0)
+          ? entry.matchHost.trim()
+          : host;
+        const subtitle = (typeof entry.subtitle === "string" && entry.subtitle.trim().length > 0)
+          ? entry.subtitle.trim()
+          : (host || url);
+        list.push({
+          id: rawId,
+          name: name,
+          url: url,
+          matchHost: matchHost,
+          subtitle: subtitle
+        });
+      }
+      root.bookmarks = list;
+      root.syncFavicons();
+    } catch (e) {
+      // Ignore malformed bookmarks file
+    }
+  }
+
   function applyCachedFavicons(output) {
     const next = {};
     const lines = (output || "").split("\n");
@@ -364,8 +380,6 @@ PanelWindow {
       faviconSyncProc.exec(cmd);
     }
   }
-
-  Component.onCompleted: root.syncFavicons()
 
   function switchTab(tab) {
     root.activeTab = ((tab % root.tabCount) + root.tabCount) % root.tabCount;
@@ -1180,7 +1194,7 @@ PanelWindow {
             width: 3
             height: 26
             radius: Math.min(2, Theme.radius)
-            color: bookmarkRow.modelData.accent
+            color: Theme.accent
           }
 
           RowLayout {
@@ -1219,7 +1233,7 @@ PanelWindow {
                 width: 20
                 height: 20
                 visible: bookmarkFavicon.status !== Image.Ready
-                strokeColor: (bookmarkRow.selected || bookmarkMouse.containsMouse) ? bookmarkRow.modelData.accent : Theme.textMuted
+                strokeColor: (bookmarkRow.selected || bookmarkMouse.containsMouse) ? Theme.accent : Theme.textMuted
               }
             }
 

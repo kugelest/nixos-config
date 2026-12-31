@@ -1,0 +1,27 @@
+[
+  {
+    "id": "youtube",
+    "name": "YouTube",
+    "url": "https://www.youtube.com"
+  },
+  {
+    "id": "mdblist",
+    "name": "MDBList",
+    "url": "https://mdblist.com"
+  },
+  {
+    "id": "gemini",
+    "name": "Gemini",
+    "url": "https://gemini.google.com"
+  },
+  {
+    "id": "antigravity",
+    "name": "Antigravity",
+    "url": "https://antigravity.google.com"
+  },
+  {
+    "id": "reddit",
+    "name": "Reddit",
+    "url": "https://www.reddit.com"
+  }
+]
