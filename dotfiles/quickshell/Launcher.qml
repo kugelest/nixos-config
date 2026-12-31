@@ -18,6 +18,9 @@ PanelWindow {
 
   readonly property int tabCount: 4
   readonly property string bookmarkOpener: (Quickshell.env("HOME") || "") + "/.config/quickshell/open-bookmark.sh"
+  readonly property string faviconFetcher: (Quickshell.env("HOME") || "") + "/.config/quickshell/fetch-favicons.sh"
+  readonly property string faviconCacheDir: Theme.stateDir + "/favicons"
+  property var cachedFavicons: ({})
   readonly property color tabAccent: root.activeTab === 3 ? Theme.danger : Theme.accent
   readonly property string searchPlaceholder: {
     if (root.activeTab === 1) return "Search bookmarks...";
@@ -48,6 +51,13 @@ PanelWindow {
       } catch (e) {
         // Ignore malformed or empty usage file
       }
+    }
+  }
+
+  Process {
+    id: faviconSyncProc
+    stdout: StdioCollector {
+      onStreamFinished: root.applyCachedFavicons(text)
     }
   }
 
@@ -120,12 +130,10 @@ PanelWindow {
   ]
 
   component BookmarkIcon: Canvas {
-    property string iconId: ""
     property color strokeColor: Theme.textMuted
 
     antialiasing: true
     onStrokeColorChanged: requestPaint()
-    onIconIdChanged: requestPaint()
     onVisibleChanged: if (visible) requestPaint()
 
     onPaint: {
@@ -133,64 +141,21 @@ PanelWindow {
       ctx.reset();
       ctx.scale(width / 28, height / 28);
       ctx.strokeStyle = strokeColor;
-      ctx.fillStyle = strokeColor;
       ctx.lineWidth = 2.1;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
 
-      if (iconId === "youtube") {
-        ctx.beginPath();
-        ctx.roundedRect(3.5, 6.5, 21, 15, 4, 4);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(12, 10.5);
-        ctx.lineTo(18, 14);
-        ctx.lineTo(12, 17.5);
-        ctx.closePath();
-        ctx.fill();
-      } else if (iconId === "mdblist") {
-        ctx.beginPath();
-        ctx.roundedRect(4.5, 5.5, 19, 17, 2.5, 2.5);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(9, 10.5);
-        ctx.lineTo(19, 10.5);
-        ctx.moveTo(9, 14);
-        ctx.lineTo(19, 14);
-        ctx.moveTo(9, 17.5);
-        ctx.lineTo(15.5, 17.5);
-        ctx.stroke();
-      } else if (iconId === "gemini") {
-        ctx.beginPath();
-        ctx.moveTo(14, 4.5);
-        ctx.quadraticCurveTo(14, 14, 23.5, 14);
-        ctx.quadraticCurveTo(14, 14, 14, 23.5);
-        ctx.quadraticCurveTo(14, 14, 4.5, 14);
-        ctx.quadraticCurveTo(14, 14, 14, 4.5);
-        ctx.closePath();
-        ctx.stroke();
-      } else if (iconId === "antigravity") {
-        ctx.beginPath();
-        ctx.moveTo(6.5, 21.5);
-        ctx.lineTo(14, 6);
-        ctx.lineTo(21.5, 21.5);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(14, 16, 4.5, Math.PI * 1.15, Math.PI * 1.85, false);
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.arc(14, 14, 8.5, 0, Math.PI * 2, false);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(5.5, 14);
-        ctx.lineTo(22.5, 14);
-        ctx.moveTo(14, 5.5);
-        ctx.quadraticCurveTo(18.5, 14, 14, 22.5);
-        ctx.moveTo(14, 5.5);
-        ctx.quadraticCurveTo(9.5, 14, 14, 22.5);
-        ctx.stroke();
-      }
+      ctx.beginPath();
+      ctx.arc(14, 14, 8.5, 0, Math.PI * 2, false);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(5.5, 14);
+      ctx.lineTo(22.5, 14);
+      ctx.moveTo(14, 5.5);
+      ctx.quadraticCurveTo(18.5, 14, 14, 22.5);
+      ctx.moveTo(14, 5.5);
+      ctx.quadraticCurveTo(9.5, 14, 14, 22.5);
+      ctx.stroke();
     }
   }
 
@@ -355,8 +320,50 @@ PanelWindow {
     });
   }
 
+  function applyCachedFavicons(output) {
+    const next = {};
+    const lines = (output || "").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const id = lines[i].trim();
+      if (id.length > 0) {
+        next[id] = true;
+      }
+    }
+    root.cachedFavicons = next;
+  }
+
+  function hasMissingFavicons() {
+    for (let i = 0; i < root.bookmarks.length; i++) {
+      const b = root.bookmarks[i];
+      if (b && b.id && b.url && !root.cachedFavicons[b.id]) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function syncFavicons() {
+    if (faviconSyncProc.running) return;
+    const cmd = ["sh", root.faviconFetcher, root.faviconCacheDir];
+    for (let i = 0; i < root.bookmarks.length; i++) {
+      const b = root.bookmarks[i];
+      if (b && b.id && b.url) {
+        cmd.push(b.id);
+        cmd.push(b.url);
+      }
+    }
+    if (cmd.length > 3) {
+      faviconSyncProc.exec(cmd);
+    }
+  }
+
+  Component.onCompleted: root.syncFavicons()
+
   function switchTab(tab) {
     root.activeTab = ((tab % root.tabCount) + root.tabCount) % root.tabCount;
+    if (root.activeTab === 1 && root.hasMissingFavicons()) {
+      root.syncFavicons();
+    }
     root.query = "";
     searchInput.text = "";
     root.refreshSortUsage();
@@ -385,6 +392,9 @@ PanelWindow {
     root.query = "";
     searchInput.text = "";
     root.activeTab = targetTab;
+    if (root.activeTab === 1 && root.hasMissingFavicons()) {
+      root.syncFavicons();
+    }
     root.refreshSortUsage();
     root.shown = true;
     root.resetSelections();
@@ -1178,11 +1188,29 @@ PanelWindow {
               radius: Theme.radius
               color: bookmarkRow.selected ? Theme.bg : Theme.surface
 
+              Image {
+                id: bookmarkFavicon
+                anchors.centerIn: parent
+                width: 20
+                height: 20
+                sourceSize.width: 40
+                sourceSize.height: 40
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
+                asynchronous: true
+                cache: true
+                source: root.cachedFavicons[bookmarkRow.modelData.id]
+                  ? ("file://" + root.faviconCacheDir + "/" + bookmarkRow.modelData.id)
+                  : ""
+                visible: status === Image.Ready
+              }
+
               BookmarkIcon {
                 anchors.centerIn: parent
                 width: 20
                 height: 20
-                iconId: bookmarkRow.modelData.id
+                visible: bookmarkFavicon.status !== Image.Ready
                 strokeColor: (bookmarkRow.selected || bookmarkMouse.containsMouse) ? bookmarkRow.modelData.accent : Theme.textMuted
               }
             }
