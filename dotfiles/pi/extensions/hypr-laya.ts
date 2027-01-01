@@ -145,7 +145,15 @@ async function resolveAction(
 
 export default function (pi: ExtensionAPI) {
   pi.on("input", async (event, ctx) => {
-    if (!process.env.HYPRLAND_INSTANCE_SIGNATURE) return { action: "continue" };
+    const isNoopModel = ctx.model?.provider === "noop";
+    const unhandled = (): { action: "handled" | "continue" } => {
+      if (!isNoopModel) return { action: "continue" };
+      if (event.source === "interactive" && ctx.hasUI) {
+        ctx.ui.notify("Ignored (Laya-only mode; no LLM configured)", "info");
+      }
+      return { action: "handled" };
+    };
+
     if (
       (event.source !== "interactive" && event.source !== "rpc") ||
       event.streamingBehavior
@@ -154,15 +162,15 @@ export default function (pi: ExtensionAPI) {
     }
 
     const text = event.text.trim();
-    if (
-      !text ||
-      text.length > 120 ||
-      text.includes("\n") ||
-      text.startsWith("/") ||
-      text.startsWith("!") ||
-      text.endsWith("?")
-    ) {
-      return { action: "continue" };
+    if (!text) return { action: "continue" };
+    if (text.startsWith("/") || text.startsWith("!")) {
+      return event.source === "interactive" ? { action: "continue" } : unhandled();
+    }
+
+    if (!process.env.HYPRLAND_INSTANCE_SIGNATURE) return unhandled();
+
+    if (text.length > 120 || text.includes("\n") || text.endsWith("?")) {
+      return unhandled();
     }
 
     try {
@@ -170,7 +178,7 @@ export default function (pi: ExtensionAPI) {
         category: CATEGORY_QUESTION,
         is_direct_cmd: DIRECT_CMD_QUESTION,
       });
-      if (!gate?.answers) return { action: "continue" };
+      if (!gate?.answers) return unhandled();
 
       const cat = gate.answers.category as ChoiceAnswer | undefined;
       const direct = gate.answers.is_direct_cmd as NoulAnswer | undefined;
@@ -186,11 +194,11 @@ export default function (pi: ExtensionAPI) {
         otherProb > 0.2 ||
         directProb < 0.5
       ) {
-        return { action: "continue" };
+        return unhandled();
       }
 
       const resolved = await resolveAction(text, category);
-      if (!resolved) return { action: "continue" };
+      if (!resolved) return unhandled();
 
       await execFileAsync("hyprctl", ["dispatch", resolved.dispatch]);
       if (ctx.hasUI) {
@@ -201,7 +209,7 @@ export default function (pi: ExtensionAPI) {
       }
       return { action: "handled" };
     } catch {
-      return { action: "continue" };
+      return unhandled();
     }
   });
 }

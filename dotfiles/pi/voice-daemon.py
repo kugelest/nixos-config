@@ -33,8 +33,8 @@ RECONNECT_MAX_DELAY = 5.0
 STABLE_STREAM_SECONDS = 5.0
 
 WHISPER_URL = os.environ.get("PI_WHISPER_URL", "http://127.0.0.1:8178/inference")
-PI_PROVIDER = os.environ.get("PI_VOICE_PROVIDER", "lmstudio")
-PI_MODEL = os.environ.get("PI_VOICE_MODEL", "muse-glimmer-1.5-30b-chips-abliterated")
+PI_PROVIDER = os.environ.get("PI_VOICE_PROVIDER", "noop")
+PI_MODEL = os.environ.get("PI_VOICE_MODEL", "disabled")
 VAD_AGGRESSIVENESS = int(os.environ.get("PI_VAD_LEVEL", "2"))
 
 WAKE_RE = re.compile(

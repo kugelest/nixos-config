@@ -1,21 +1,18 @@
 {
   "$schema": "https://pi.dev/schemas/models.schema.json",
   "providers": {
-    "lmstudio": {
-      "baseUrl": "http://nixos:1234/v1",
+    "noop": {
+      "baseUrl": "http://127.0.0.1:0/v1",
       "api": "openai-completions",
-      "apiKey": "lm-studio",
-      "compat": {
-        "supportsDeveloperRole": false
-      },
+      "apiKey": "noop",
       "models": [
         {
-          "id": "muse-glimmer-1.5-30b-chips-abliterated",
-          "name": "Muse Glimmer 1.5 (nixos)",
-          "reasoning": true,
+          "id": "disabled",
+          "name": "Disabled (Laya only)",
+          "reasoning": false,
           "input": ["text"],
-          "contextWindow": 205312,
-          "maxTokens": 102656
+          "contextWindow": 1024,
+          "maxTokens": 1
         }
       ]
     }
