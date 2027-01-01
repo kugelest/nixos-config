@@ -33,6 +33,8 @@ in {
     lmstudio-wayland
     opencode
     wl-clipboard
+    wtype
+    voxtype
     wev
     brightnessctl
     playerctl
@@ -96,6 +98,9 @@ in {
     ".pi/agent/extensions/hypr-laya.ts" = {
       source = "${dotfiles}/pi/extensions/hypr-laya.ts";
     };
+    ".config/voxtype/config.toml" = {
+      source = "${dotfiles}/voxtype/config.toml";
+    };
     ".config/fontconfig/fonts.conf" = {
       source = "${dotfiles}/fontconfig/fonts.conf";
     };
@@ -137,6 +142,26 @@ in {
       KillMode = "process";
       Restart = "on-failure";
       RestartSec = 1;
+    };
+    Install = {
+      WantedBy = ["graphical-session.target"];
+    };
+  };
+
+  systemd.user.services.voxtype = {
+    Unit = {
+      Description = "Voxtype voice-to-text daemon";
+      PartOf = ["graphical-session.target"];
+      After = [
+        "graphical-session.target"
+        "pipewire.service"
+      ];
+      ConditionEnvironment = "WAYLAND_DISPLAY";
+    };
+    Service = {
+      ExecStart = "${pkgs.voxtype}/bin/voxtype";
+      Restart = "on-failure";
+      RestartSec = 5;
     };
     Install = {
       WantedBy = ["graphical-session.target"];
