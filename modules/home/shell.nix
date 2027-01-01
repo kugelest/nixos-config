@@ -2,8 +2,7 @@
   inputs,
   pkgs,
   ...
-}:
-{
+}: {
   home.packages = with pkgs; [
     ripgrep
     fd
@@ -11,6 +10,7 @@
     fzf
     unzip
     tldr
+    tree
   ];
 
   programs.bash = {
