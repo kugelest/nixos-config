@@ -5,6 +5,9 @@
 }: let
   dotfiles = "${inputs.self}/dotfiles";
   quickshell-desktop = pkgs.callPackage ../../packages/quickshell-desktop {};
+  voxtype = pkgs.voxtype.override {
+    vulkanSupport = true;
+  };
   lmstudio-wayland = pkgs.symlinkJoin {
     name = "lmstudio-${pkgs.lmstudio.version}";
     paths = [pkgs.lmstudio];
@@ -159,7 +162,7 @@ in {
       ConditionEnvironment = "WAYLAND_DISPLAY";
     };
     Service = {
-      ExecStart = "${pkgs.voxtype}/bin/voxtype";
+      ExecStart = "${voxtype}/bin/voxtype";
       Restart = "on-failure";
       RestartSec = 5;
     };
