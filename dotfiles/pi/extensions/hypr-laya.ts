@@ -4,7 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const execFileAsync = promisify(execFile);
 
-const LAYA_URL = process.env.PI_LAYA_URL ?? "http://127.0.0.1:1234/v1/systemone";
+const LAYA_URL = process.env.PI_LAYA_URL ?? "http://127.0.0.1:8179/v1/systemone";
 const LAYA_MODEL = process.env.PI_LAYA_MODEL ?? "laya";
 const TIMEOUT_MS = 1000;
 

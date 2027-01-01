@@ -22,34 +22,23 @@
         --add-flags "--enable-features=WaylandWindowDecorations"
     '';
   };
-  lmstudio-load-laya = pkgs.writeShellScript "lmstudio-load-laya" ''
+  laya-model-ensure = pkgs.writeShellScript "laya-model-ensure" ''
     set -euo pipefail
-    lms="${lmstudio-wayland}/bin/lms"
-    jq="${pkgs.jq}/bin/jq"
-
-    ready=0
-    for ((i = 0; i < 60; i++)); do
-      if "$lms" daemon status --json 2>/dev/null | "$jq" -e '.status == "running"' >/dev/null 2>&1; then
-        ready=1
-        break
-      fi
-      ${pkgs.coreutils}/bin/sleep 1
-    done
-
-    if [[ "$ready" -ne 1 ]]; then
-      echo "lmstudio-load-laya: LM Studio daemon did not become ready in time" >&2
-      exit 1
+    dest="$HOME/.local/share/laya/Laya-Q8_0.gguf"
+    if [[ -f "$dest" ]]; then
+      exit 0
     fi
-
-    if ! "$lms" server status --json 2>/dev/null | "$jq" -e '.running == true' >/dev/null 2>&1; then
-      "$lms" server start
+    ${pkgs.coreutils}/bin/mkdir -p "$HOME/.local/share/laya"
+    lmstudio_copy="$HOME/.lmstudio/models/ggml-org/Laya-GGUF/Laya-Q8_0.gguf"
+    if [[ -f "$lmstudio_copy" ]]; then
+      ${pkgs.coreutils}/bin/cp "$lmstudio_copy" "$dest.part"
+      ${pkgs.coreutils}/bin/mv "$dest.part" "$dest"
+      exit 0
     fi
-
-    if "$lms" ls --json | "$jq" -e 'any(.[]; .modelKey == "laya")' >/dev/null; then
-      if ! "$lms" ps --json | "$jq" -e 'any(.[]; .identifier == "laya")' >/dev/null; then
-        "$lms" load laya --identifier laya -y
-      fi
-    fi
+    ${pkgs.curl}/bin/curl -fL --retry 3 --retry-delay 2 \
+      -o "$dest.part" \
+      "https://huggingface.co/ggml-org/Laya-GGUF/resolve/main/Laya-Q8_0.gguf"
+    ${pkgs.coreutils}/bin/mv "$dest.part" "$dest"
   '';
 in {
   imports = [
@@ -71,6 +60,7 @@ in {
     wtype
     voxtype
     whisper-cpp-vulkan
+    llama-cpp-vulkan
     wev
     brightnessctl
     playerctl
@@ -222,19 +212,16 @@ in {
     };
   };
 
-  systemd.user.services.lmstudio = {
+  systemd.user.services.laya-server = {
     Unit = {
-      Description = "LM Studio background service with Laya preloaded";
+      Description = "Laya decision model server (llama.cpp Vulkan)";
       PartOf = ["graphical-session.target"];
       After = ["graphical-session.target"];
-      ConditionEnvironment = "WAYLAND_DISPLAY";
-      ConditionPathExists = "%h/.lmstudio";
     };
     Service = {
-      ExecStart = "${lmstudio-wayland}/bin/lm-studio --run-as-service";
-      ExecStartPost = "${lmstudio-load-laya}";
-      ExecStop = "-${lmstudio-wayland}/bin/lms unload --all";
-      TimeoutStartSec = 120;
+      ExecStartPre = "${laya-model-ensure}";
+      ExecStart = "${pkgs.llama-cpp-vulkan}/bin/llama-server --model %h/.local/share/laya/Laya-Q8_0.gguf --alias laya --host 127.0.0.1 --port 8179 --no-webui --ctx-size 8192 --n-gpu-layers 999 --parallel 4";
+      TimeoutStartSec = 300;
       Restart = "on-failure";
       RestartSec = 5;
     };
@@ -252,13 +239,13 @@ in {
         "pipewire.service"
         "wireplumber.service"
         "whisper-server.service"
-        "lmstudio.service"
+        "laya-server.service"
       ];
       Wants = [
         "pipewire.service"
         "wireplumber.service"
         "whisper-server.service"
-        "lmstudio.service"
+        "laya-server.service"
       ];
       ConditionEnvironment = "WAYLAND_DISPLAY";
       ConditionPathExists = "%h/.local/share/voxtype/models/ggml-base.bin";
