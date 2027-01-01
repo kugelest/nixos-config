@@ -8,6 +8,9 @@
   voxtype = pkgs.voxtype.override {
     vulkanSupport = true;
   };
+  pi-voice-python = pkgs.python3.withPackages (ps: [
+    ps.webrtcvad
+  ]);
   lmstudio-wayland = pkgs.symlinkJoin {
     name = "lmstudio-${pkgs.lmstudio.version}";
     paths = [pkgs.lmstudio];
@@ -38,6 +41,7 @@ in {
     wl-clipboard
     wtype
     voxtype
+    whisper-cpp-vulkan
     wev
     brightnessctl
     playerctl
@@ -163,6 +167,47 @@ in {
     };
     Service = {
       ExecStart = "${voxtype}/bin/voxtype";
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+    Install = {
+      WantedBy = ["graphical-session.target"];
+    };
+  };
+
+  systemd.user.services.whisper-server = {
+    Unit = {
+      Description = "Whisper.cpp Vulkan HTTP transcription server";
+      PartOf = ["graphical-session.target"];
+      After = ["graphical-session.target"];
+      ConditionPathExists = "%h/.local/share/voxtype/models/ggml-base.bin";
+    };
+    Service = {
+      ExecStart = "${pkgs.whisper-cpp-vulkan}/bin/whisper-server --host 127.0.0.1 --port 8178 --language en --threads 8 -m %h/.local/share/voxtype/models/ggml-base.bin";
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+    Install = {
+      WantedBy = ["graphical-session.target"];
+    };
+  };
+
+  systemd.user.services.pi-voice = {
+    Unit = {
+      Description = "Always-listening voice daemon for Pi RPC";
+      PartOf = ["graphical-session.target"];
+      After = [
+        "graphical-session.target"
+        "pipewire.service"
+        "whisper-server.service"
+      ];
+      Wants = ["whisper-server.service"];
+      ConditionEnvironment = "WAYLAND_DISPLAY";
+      ConditionPathExists = "%h/.local/share/voxtype/models/ggml-base.bin";
+    };
+    Service = {
+      ExecStart = "${pi-voice-python}/bin/python3 ${dotfiles}/pi/voice-daemon.py";
+      Environment = ["PYTHONUNBUFFERED=1"];
       Restart = "on-failure";
       RestartSec = 5;
     };

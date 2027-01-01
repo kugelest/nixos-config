@@ -146,7 +146,12 @@ async function resolveAction(
 export default function (pi: ExtensionAPI) {
   pi.on("input", async (event, ctx) => {
     if (!process.env.HYPRLAND_INSTANCE_SIGNATURE) return { action: "continue" };
-    if (event.source !== "interactive" || event.streamingBehavior) return { action: "continue" };
+    if (
+      (event.source !== "interactive" && event.source !== "rpc") ||
+      event.streamingBehavior
+    ) {
+      return { action: "continue" };
+    }
 
     const text = event.text.trim();
     if (
