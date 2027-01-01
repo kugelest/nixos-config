@@ -12,6 +12,7 @@
 
   home.packages = with pkgs; [
     antigravity-cli
+    gh
     pi-coding-agent
   ];
 
