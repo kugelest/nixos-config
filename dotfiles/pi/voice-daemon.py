@@ -28,6 +28,10 @@ END_SILENCE_FRAMES = 20   # 600 ms
 MIN_SPEECH_FRAMES = 14    # 420 ms
 MAX_UTTERANCE_FRAMES = 500  # 15 s
 
+RECONNECT_INITIAL_DELAY = 1.0
+RECONNECT_MAX_DELAY = 5.0
+STABLE_STREAM_SECONDS = 5.0
+
 WHISPER_URL = os.environ.get("PI_WHISPER_URL", "http://127.0.0.1:8178/inference")
 PI_PROVIDER = os.environ.get("PI_VOICE_PROVIDER", "lmstudio")
 PI_MODEL = os.environ.get("PI_VOICE_MODEL", "muse-glimmer-1.5-30b-chips-abliterated")
@@ -278,8 +282,16 @@ def handle_utterance(pcm: bytes, pi_client: PiRpcClient) -> None:
 
 
 def main() -> int:
+    active_rec: list[subprocess.Popen[bytes] | None] = [None]
+
     def on_signal(_signum: int, _frame: object) -> None:
         stop_event.set()
+        proc = active_rec[0]
+        if proc is not None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
 
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
@@ -297,75 +309,110 @@ def main() -> int:
         f"--latency={FRAME_MS}ms",
         "-",
     ]
-    log(f"Listening via: {' '.join(rec_cmd)}")
-    rec = subprocess.Popen(
-        rec_cmd,
-        stdout=subprocess.PIPE,
-        stderr=sys.stderr,
-    )
-    assert rec.stdout is not None
-
-    pre_roll: deque[bytes] = deque(maxlen=PRE_ROLL_FRAMES)
-    in_speech = False
-    speech_run = 0
-    silence_run = 0
-    speech_frames = 0
-    utterance: list[bytes] = []
+    exit_code = 0
+    delay = RECONNECT_INITIAL_DELAY
 
     try:
         while not stop_event.is_set():
-            frame = rec.stdout.read(FRAME_BYTES)
-            if len(frame) < FRAME_BYTES:
-                if rec.poll() is not None:
-                    log(f"pw-record exited with code {rec.returncode}")
-                    break
-                continue
+            log(f"Listening via: {' '.join(rec_cmd)}")
+            started_at = time.monotonic()
+            try:
+                rec = subprocess.Popen(
+                    rec_cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=sys.stderr,
+                )
+            except OSError as exc:
+                log(f"Failed to start pw-record: {exc}")
+                exit_code = 1
+                break
 
-            is_speech = vad.is_speech(frame, SAMPLE_RATE)
+            active_rec[0] = rec
+            assert rec.stdout is not None
 
-            if not in_speech:
-                pre_roll.append(frame)
-                if is_speech:
-                    speech_run += 1
-                    if speech_run >= START_SPEECH_FRAMES:
-                        in_speech = True
-                        utterance = list(pre_roll)
-                        speech_frames = speech_run
-                        silence_run = 0
-                        speech_run = 0
-                else:
-                    speech_run = 0
-            else:
-                utterance.append(frame)
-                if is_speech:
-                    speech_frames += 1
-                    silence_run = 0
-                else:
-                    silence_run += 1
+            pre_roll: deque[bytes] = deque(maxlen=PRE_ROLL_FRAMES)
+            in_speech = False
+            speech_run = 0
+            silence_run = 0
+            speech_frames = 0
+            utterance: list[bytes] = []
 
-                if silence_run >= END_SILENCE_FRAMES or len(utterance) >= MAX_UTTERANCE_FRAMES:
-                    if speech_frames >= MIN_SPEECH_FRAMES:
-                        pcm = b"".join(utterance)
-                        threading.Thread(
-                            target=handle_utterance,
-                            args=(pcm, pi_client),
-                            daemon=True,
-                        ).start()
-                    in_speech = False
-                    utterance = []
-                    pre_roll.clear()
-                    speech_frames = 0
-                    silence_run = 0
-                    speech_run = 0
+            try:
+                while not stop_event.is_set():
+                    frame = rec.stdout.read(FRAME_BYTES)
+                    if len(frame) < FRAME_BYTES:
+                        if not stop_event.is_set():
+                            try:
+                                rc = rec.wait(timeout=3)
+                            except subprocess.TimeoutExpired:
+                                rc = rec.poll()
+                            log(f"pw-record exited with code {rc}")
+                        break
+
+                    is_speech = vad.is_speech(frame, SAMPLE_RATE)
+
+                    if not in_speech:
+                        pre_roll.append(frame)
+                        if is_speech:
+                            speech_run += 1
+                            if speech_run >= START_SPEECH_FRAMES:
+                                in_speech = True
+                                utterance = list(pre_roll)
+                                speech_frames = speech_run
+                                silence_run = 0
+                                speech_run = 0
+                        else:
+                            speech_run = 0
+                    else:
+                        utterance.append(frame)
+                        if is_speech:
+                            speech_frames += 1
+                            silence_run = 0
+                        else:
+                            silence_run += 1
+
+                        if silence_run >= END_SILENCE_FRAMES or len(utterance) >= MAX_UTTERANCE_FRAMES:
+                            if speech_frames >= MIN_SPEECH_FRAMES:
+                                pcm = b"".join(utterance)
+                                threading.Thread(
+                                    target=handle_utterance,
+                                    args=(pcm, pi_client),
+                                    daemon=True,
+                                ).start()
+                            in_speech = False
+                            utterance = []
+                            pre_roll.clear()
+                            speech_frames = 0
+                            silence_run = 0
+                            speech_run = 0
+            finally:
+                active_rec[0] = None
+                if rec.poll() is None:
+                    try:
+                        rec.terminate()
+                        rec.wait(timeout=3)
+                    except Exception:
+                        try:
+                            rec.kill()
+                            rec.wait(timeout=3)
+                        except Exception:
+                            pass
+                rec.stdout.close()
+
+            if stop_event.is_set():
+                break
+
+            if time.monotonic() - started_at >= STABLE_STREAM_SECONDS:
+                delay = RECONNECT_INITIAL_DELAY
+
+            log(f"Retrying pw-record in {delay:.1f}s...")
+            if stop_event.wait(delay):
+                break
+            delay = min(delay * 2, RECONNECT_MAX_DELAY)
     finally:
         log("Shutting down...")
-        rec.terminate()
-        try:
-            rec.wait(timeout=3)
-        except Exception:
-            rec.kill()
         pi_client.stop()
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":

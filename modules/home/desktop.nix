@@ -200,9 +200,14 @@ in {
       After = [
         "graphical-session.target"
         "pipewire.service"
+        "wireplumber.service"
         "whisper-server.service"
       ];
-      Wants = ["whisper-server.service"];
+      Wants = [
+        "pipewire.service"
+        "wireplumber.service"
+        "whisper-server.service"
+      ];
       ConditionEnvironment = "WAYLAND_DISPLAY";
       ConditionPathExists = "%h/.local/share/voxtype/models/ggml-base.bin";
     };
