@@ -5,6 +5,10 @@
     nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-unstable";
     home-manager.url = "github:nix-community/home-manager";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
+    hypr-voice-control = {
+      url = "github:kugelest/hypr-voice-control";
+      flake = false;
+    };
   };
 
   outputs = inputs @ {
@@ -20,6 +24,7 @@
     }:
       nixpkgs.lib.nixosSystem {
         inherit system;
+        specialArgs = {inherit inputs;};
         modules = [
           (hostDir + "/configuration.nix")
           home-manager.nixosModules.home-manager

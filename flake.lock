@@ -20,6 +20,22 @@
         "type": "github"
       }
     },
+    "hypr-voice-control": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798826377,
+        "narHash": "sha256-lVOCXh3zhOPV0i8leOusQbz4s7LqcmTNN53SxTdIKag=",
+        "owner": "kugelest",
+        "repo": "hypr-voice-control",
+        "rev": "067130b1e4af795b6487ba546f9d96a7a4f4c364",
+        "type": "github"
+      },
+      "original": {
+        "owner": "kugelest",
+        "repo": "hypr-voice-control",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1798613536,
@@ -39,6 +55,7 @@
     "root": {
       "inputs": {
         "home-manager": "home-manager",
+        "hypr-voice-control": "hypr-voice-control",
         "nixpkgs": "nixpkgs"
       }
     }
