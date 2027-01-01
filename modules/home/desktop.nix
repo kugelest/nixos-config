@@ -45,6 +45,7 @@ in {
     wev
     brightnessctl
     playerctl
+    pavucontrol
     libnotify
     networkmanagerapplet
     wifitui
