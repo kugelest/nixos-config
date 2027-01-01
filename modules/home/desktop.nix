@@ -22,6 +22,35 @@
         --add-flags "--enable-features=WaylandWindowDecorations"
     '';
   };
+  lmstudio-load-laya = pkgs.writeShellScript "lmstudio-load-laya" ''
+    set -euo pipefail
+    lms="${lmstudio-wayland}/bin/lms"
+    jq="${pkgs.jq}/bin/jq"
+
+    ready=0
+    for ((i = 0; i < 60; i++)); do
+      if "$lms" daemon status --json 2>/dev/null | "$jq" -e '.status == "running"' >/dev/null 2>&1; then
+        ready=1
+        break
+      fi
+      ${pkgs.coreutils}/bin/sleep 1
+    done
+
+    if [[ "$ready" -ne 1 ]]; then
+      echo "lmstudio-load-laya: LM Studio daemon did not become ready in time" >&2
+      exit 1
+    fi
+
+    if ! "$lms" server status --json 2>/dev/null | "$jq" -e '.running == true' >/dev/null 2>&1; then
+      "$lms" server start
+    fi
+
+    if "$lms" ls --json | "$jq" -e 'any(.[]; .modelKey == "laya")' >/dev/null; then
+      if ! "$lms" ps --json | "$jq" -e 'any(.[]; .identifier == "laya")' >/dev/null; then
+        "$lms" load laya --identifier laya -y
+      fi
+    fi
+  '';
 in {
   imports = [
     ./firefox.nix
@@ -193,6 +222,27 @@ in {
     };
   };
 
+  systemd.user.services.lmstudio = {
+    Unit = {
+      Description = "LM Studio background service with Laya preloaded";
+      PartOf = ["graphical-session.target"];
+      After = ["graphical-session.target"];
+      ConditionEnvironment = "WAYLAND_DISPLAY";
+      ConditionPathExists = "%h/.lmstudio";
+    };
+    Service = {
+      ExecStart = "${lmstudio-wayland}/bin/lm-studio --run-as-service";
+      ExecStartPost = "${lmstudio-load-laya}";
+      ExecStop = "-${lmstudio-wayland}/bin/lms unload --all";
+      TimeoutStartSec = 120;
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+    Install = {
+      WantedBy = ["graphical-session.target"];
+    };
+  };
+
   systemd.user.services.pi-voice = {
     Unit = {
       Description = "Always-listening voice daemon for Pi RPC";
@@ -202,11 +252,13 @@ in {
         "pipewire.service"
         "wireplumber.service"
         "whisper-server.service"
+        "lmstudio.service"
       ];
       Wants = [
         "pipewire.service"
         "wireplumber.service"
         "whisper-server.service"
+        "lmstudio.service"
       ];
       ConditionEnvironment = "WAYLAND_DISPLAY";
       ConditionPathExists = "%h/.local/share/voxtype/models/ggml-base.bin";
