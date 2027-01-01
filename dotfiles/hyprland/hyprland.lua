@@ -284,7 +284,6 @@ hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("qs ipc call launcher toggleThemes"))
 hl.bind(mainMod .. " + P", hl.dsp.exec_cmd("qs ipc call launcher togglePower"))
 -- hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen({mode = "maximized"}))
-hl.bind(mainMod .. " + D", hl.dsp.exec_cmd("voxtype record toggle"))
 -- hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit"))    -- dwindle only
 
 -- Move focus with mainMod + arrow keys
