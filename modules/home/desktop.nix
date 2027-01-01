@@ -93,6 +93,9 @@ in {
     ".config/opencode/opencode.jsonc" = {
       source = "${dotfiles}/opencode/opencode.jsonc";
     };
+    ".pi/agent/extensions/hypr-laya.ts" = {
+      source = "${dotfiles}/pi/extensions/hypr-laya.ts";
+    };
     ".config/fontconfig/fonts.conf" = {
       source = "${dotfiles}/fontconfig/fonts.conf";
     };
