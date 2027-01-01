@@ -34,7 +34,7 @@ PI_MODEL = os.environ.get("PI_VOICE_MODEL", "muse-glimmer-1.5-30b-chips-ablitera
 VAD_AGGRESSIVENESS = int(os.environ.get("PI_VAD_LEVEL", "2"))
 
 WAKE_RE = re.compile(
-    r"^[\s\"'.,!?-]*(?:hey|ok|okay|hi)[\s,]+(?:pi|pie|py)\b[\s,.:;!?-]*(.*)$",
+    r"^[\s\"'.,!?-]*(?:pi|pie|py)\b[\s,.:;!?-]*(.*)$",
     re.IGNORECASE | re.DOTALL,
 )
 
